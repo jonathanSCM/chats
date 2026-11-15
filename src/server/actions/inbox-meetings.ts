@@ -107,7 +107,7 @@ export async function createMeetingFromConversationAction(
   let meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? true;
+  const botEnabled = parsed.data.botEnabled ?? false;
   const title = meetingTitleForClient({ title: parsed.data.title, contactName: contact.fullName, phone: contact.phone });
 
   // Mismo criterio que crm.ts/adhoc-meetings.ts: si quien crea la reunión

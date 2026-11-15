@@ -85,7 +85,7 @@ export async function createAdhocMeetingAction(
   let meetingUrl = parsed.data.meetingUrl || null;
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? true;
+  const botEnabled = parsed.data.botEnabled ?? false;
 
   // Si quien crea la reunión conectó su Google Calendar personal (Mi
   // Perfil), TODA reunión que cree se refleja ahí -- tenga un link propio ya

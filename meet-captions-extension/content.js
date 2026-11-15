@@ -175,12 +175,40 @@
     });
   }
 
-  function recordIfNew(name, text) {
+  // Textos de la pantalla de Meet que NO son subtítulos (el botón «Ir al final» con su ícono) y que se colaban en la transcripción.
+  const JUNK_RE = /arrow_downward(?:_alt)?|\b(?:ir al final|volver al final|jump to (?:bottom|latest)|go to bottom|scroll to bottom)\b/gi;
+  const cleanCaptionText = (t) => String(t || "").replace(JUNK_RE, " ").replace(/\s+/g, " ").trim();
+  const normText = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+
+  // Meet va reescribiendo un mismo subtítulo mientras lo afina («…muxicilina creo que le» → «…creo que le había»): cada versión
+  // quedaba como una línea más. Si la línea nueva es la misma frase de la misma persona (empieza igual) se QUEDA LA MÁS LARGA en
+  // vez de sumar otra; si la versión corta ya se mandó al CRM, solo se agrega lo que faltaba.
+  function recordIfNew(name, rawText) {
+    const text = cleanCaptionText(rawText);
+    if (!text) return;
     const key = `${name}:${text}`;
-    if (text && !finalizedKeys.has(key)) {
-      finalizedKeys.add(key);
-      finalizedLines.push(`${name}: ${text}`);
+    if (finalizedKeys.has(key)) return;
+    finalizedKeys.add(key);
+    const prefix = `${name}: `;
+    const words = normText(text).split(" ");
+    for (let i = finalizedLines.length - 1; i >= Math.max(0, finalizedLines.length - 3); i--) {
+      const line = finalizedLines[i];
+      if (!line.startsWith(prefix)) continue;
+      const oldWords = normText(line.slice(prefix.length)).split(" ");
+      let common = 0;
+      while (common < words.length && common < oldWords.length && words[common] === oldWords[common]) common++;
+      const sameUtterance = common > 0 && (common === oldWords.length || common === words.length || common >= 5);
+      if (!sameUtterance) continue;
+      if (words.length <= oldWords.length) return; // lo que ya estaba es igual o más completo
+      if (i >= sentCount) {
+        finalizedLines[i] = prefix + text; // todavía no se mandó: se reemplaza por la versión completa
+        return;
+      }
+      const delta = text.split(/\s+/).slice(oldWords.length).join(" ").trim(); // ya se mandó: solo lo nuevo
+      if (delta) finalizedLines.push(prefix + delta);
+      return;
     }
+    finalizedLines.push(`${name}: ${text}`);
   }
   function currentTranscript() {
     const lines = [...finalizedLines];
@@ -586,7 +614,7 @@
     } else if (blocks.length > 0) {
       for (let i = 0; i < blocks.length - 1; i++) recordIfNew(blocks[i].name, blocks[i].text);
       pending = blocks[blocks.length - 1] || null;
-    } else if (fallback && fallback.length >= 25) {
+    } else if (fallback && cleanCaptionText(fallback).length >= 25) {
       recordIfNew("", fallback);
     }
 

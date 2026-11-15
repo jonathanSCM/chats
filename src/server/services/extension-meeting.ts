@@ -273,3 +273,41 @@ export function appendRecordingText(params: {
   const withHeader = startsRecording && (chosenByPerson || Boolean(existing)) ? `${recordingHeader(at, timeZone)}\n${addition}` : addition;
   return existing ? `${existing}\n\n${withHeader}` : withHeader;
 }
+
+/**
+ * Reuniones agendadas (no canceladas, aún sin grabación de la extensión o con ella) con este link de Meet, en las organizaciones a las
+ * que pertenece la persona. Devuelve la más reciente de cada organización, primero la de la organización activa.
+ */
+export async function findScheduledMeetingsForLink(
+  user: { id: string; organizationId: string },
+  meetingUrl: string,
+): Promise<{ organizationId: string; organizationName: string; meetingId: string; title: string }[]> {
+  const code = extractMeetCode(meetingUrl);
+  if (!code) return [];
+  const { organizations } = await listUserOrganizations(user);
+  if (organizations.length === 0) return [];
+  const rows = await prisma.meeting.findMany({
+    where: {
+      organizationId: { in: organizations.map((o) => o.id) },
+      meetingUrl: { contains: code, mode: "insensitive" },
+      status: { not: "CANCELED" },
+      // Las «Reunión Extensión» que la propia extensión crea sueltas no cuentan como agendadas.
+      NOT: { title: { in: PLACEHOLDER_TITLES }, opportunityId: null, googleEventId: null },
+    },
+    orderBy: { scheduledAt: "desc" },
+    select: { id: true, title: true, organizationId: true, opportunity: { select: { title: true } } },
+  });
+  const seen = new Set<string>();
+  const out: { organizationId: string; organizationName: string; meetingId: string; title: string }[] = [];
+  for (const row of rows) {
+    if (seen.has(row.organizationId)) continue;
+    seen.add(row.organizationId);
+    out.push({
+      organizationId: row.organizationId,
+      organizationName: organizations.find((o) => o.id === row.organizationId)?.name ?? "",
+      meetingId: row.id,
+      title: row.title || row.opportunity?.title || "Reunión sin nombre",
+    });
+  }
+  return out.sort((a, b) => Number(b.organizationId === user.organizationId) - Number(a.organizationId === user.organizationId));
+}

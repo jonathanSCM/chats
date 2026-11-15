@@ -12,16 +12,17 @@ const MEETINGS = [
   { id: "m2", title: "Seguimiento", client: null, scheduledAt: new Date(Date.now() + 86400000).toISOString(), status: "CONFIRMED", meetingUrl: null, hasTranscript: true },
 ];
 
-async function boot() {
+async function boot(opts: { orgs?: { id: string; name: string }[]; matches?: object[]; orgId?: string } = {}) {
   const dom = new JSDOM(read("sidepanel.html"), { url: "chrome-extension://x/sidepanel.html?tab=1", runScripts: "outside-only", pretendToBeVisual: true });
   const win = dom.window as unknown as Record<string, any> & Window;
-  const store: Record<string, unknown> = { token: "tok", consent: { version: 1, at: 1 }, orgId: "org1", apiBase: "https://crm.test" };
+  const store: Record<string, unknown> = { token: "tok", consent: { version: 1, at: 1 }, orgId: opts.orgId ?? "org1", apiBase: "https://crm.test" };
   const noop = () => {};
   const ev = { addListener: noop };
   const fetchMock = vi.fn(async (url: URL | string) => {
     const u = String(url);
     if (u.includes("/meetings/list")) return { ok: true, status: 200, json: async () => ({ meetings: MEETINGS, hasMore: false }) } as unknown as Response;
-    return { ok: true, status: 200, json: async () => ({ organizations: [{ id: "org1", name: "Org" }], activeOrganizationId: "org1" }) } as unknown as Response;
+    if (u.includes("/meetings/by-link")) return { ok: true, status: 200, json: async () => ({ matches: opts.matches ?? [] }) } as unknown as Response;
+    return { ok: true, status: 200, json: async () => ({ organizations: opts.orgs ?? [{ id: "org1", name: "Org" }], activeOrganizationId: "org1" }) } as unknown as Response;
   });
   win.chrome = {
     runtime: { getManifest: () => ({ version: "9.9.9" }), sendMessage: async () => undefined, onMessage: ev, getURL: (p: string) => p },
@@ -88,6 +89,21 @@ describe("selector de reunión del CRM en el panel", () => {
     expect(doc.getElementById("meetPickLabel")!.textContent).toBe("Detectar sola (recomendado)");
     expect((doc.getElementById("titleField") as HTMLElement).style.display).toBe("grid");
     await new Promise((r) => setTimeout(r, 60)); // deja terminar la carga pendiente antes de cerrar la página de mentira
+    close();
+  });
+
+  it("deja elegida la organización donde está agendada la sala, y avisa si luego se cambia a otra", async () => {
+    const orgs = [{ id: "org-proshop", name: "ProShop" }, { id: "org-medida", name: "A MEDIDA - PE" }];
+    const matches = [{ organizationId: "org-medida", organizationName: "A MEDIDA - PE", meetingId: "m9", title: "Presentación Demo" }];
+    const { doc, close } = await boot({ orgs, matches, orgId: "org-proshop" });
+    await new Promise((r) => setTimeout(r, 100));
+    const select = doc.getElementById("orgSelect") as HTMLSelectElement;
+    expect(select.value).toBe("org-medida"); // estaba en ProShop: se corrige sola
+    expect(doc.getElementById("orgHint")!.textContent).toContain("agendada aquí");
+
+    select.value = "org-proshop";
+    select.dispatchEvent(new (doc.defaultView as any).Event("change"));
+    expect(doc.getElementById("orgHint")!.textContent).toMatch(/agendada en «A MEDIDA - PE»/);
     close();
   });
 });

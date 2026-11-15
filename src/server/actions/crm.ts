@@ -503,7 +503,7 @@ export async function createMeetingAction(
   let meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? true;
+  const botEnabled = parsed.data.botEnabled ?? false;
   // Lo que ve el cliente en la invitación: solo el título escrito (o "Reunión con {nombre}"), nunca el contexto interno.
   const summary = meetingTitleForClient({
     title: parsed.data.title,

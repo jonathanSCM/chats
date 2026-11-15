@@ -41,6 +41,7 @@ const recordBtn = $("recordBtn");
 const joinBtn = $("joinBtn");
 const recordStatus = $("recordStatus");
 const reloadMeetBtn = $("reloadMeetBtn");
+const orgHint = $("orgHint");
 const doneBox = $("doneBox");
 const doneSummary = $("doneSummary");
 const crmLink = $("crmLink");
@@ -229,6 +230,7 @@ async function loadOrgs(token) {
 orgSelect.addEventListener("change", () => {
   chrome.storage.local.set({ orgId: orgSelect.value });
   setChosen(null); // las reuniones son de cada organización
+  paintOrgHint();
 });
 
 async function showRecordBox(token, { fresh } = {}) {
@@ -247,6 +249,7 @@ async function showRecordBox(token, { fresh } = {}) {
     recordStatus.textContent = "";
   }
   await loadOrgs(token);
+  void suggestOrg(token);
 }
 titleInput.addEventListener("input", () => meetingUrl && chrome.storage.local.set({ [`titleDraft:${meetingUrl}`]: titleInput.value }));
 const currentTitle = () => titleInput.value.replace(/\s+/g, " ").trim() || null;
@@ -254,6 +257,57 @@ const currentOrg = () => (orgField.style.display === "none" ? null : orgSelect.v
 
 // Grabar: subtítulos (pestaña de Meet) + audio (coordinador). Cada vez es una grabación nueva con su propio id: la del cliente
 // y la del equipo en la misma sala quedan como reuniones separadas. Si el audio no arranca, los subtítulos siguen igual.
+// ───────── Organización de la sala (dónde está agendada esta reunión) ─────────
+// Quien pertenece a varias organizaciones puede dejar elegida una que no es la de la reunión, y la grabación cae en otra
+// organización en vez de unirse a la reunión agendada. Al entrar a una sala se le pregunta al CRM dónde está agendada y se deja
+// elegida esa; si la persona después cambia a otra, se le avisa.
+let roomMatches = []; // [{ organizationId, organizationName, meetingId, title }]
+let roomMatchesFor = null;
+function paintOrgHint() {
+  const org = currentOrg();
+  if (!roomMatches.length || !org) {
+    orgHint.style.display = "none";
+    return;
+  }
+  const here = roomMatches.find((m) => m.organizationId === org);
+  if (here) {
+    orgHint.textContent = `Esta sala está agendada aquí: «${here.title}».`;
+  } else {
+    const other = roomMatches[0];
+    orgHint.textContent = `Ojo: esta sala está agendada en «${other.organizationName}» («${other.title}»), no en la organización elegida. La grabación no se uniría a esa reunión.`;
+  }
+  orgHint.style.display = "block";
+}
+async function suggestOrg(token) {
+  if (!meetingUrl || roomMatchesFor === meetingUrl) {
+    paintOrgHint();
+    return;
+  }
+  const forUrl = meetingUrl;
+  try {
+    const url = new URL(`${await apiBase()}/api/extension/meetings/by-link`);
+    url.searchParams.set("meetingUrl", forUrl);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (forUrl !== meetingUrl) return; // cambió de sala mientras se consultaba
+    roomMatchesFor = forUrl;
+    roomMatches = data.matches || [];
+    const current = currentOrg();
+    if (roomMatches.length && current && !roomMatches.some((m) => m.organizationId === current)) {
+      const target = roomMatches[0].organizationId;
+      if ([...orgSelect.options].some((o) => o.value === target)) {
+        orgSelect.value = target;
+        await chrome.storage.local.set({ orgId: target });
+        setChosen(null);
+      }
+    }
+  } catch {
+    /* sin conexión: queda la organización que estaba elegida */
+  }
+  paintOrgHint();
+}
+
 // ───────── Reunión del CRM (elegir a cuál pertenece lo que se graba) ─────────
 let chosenMeeting = null; // { id, title, client, scheduledAt }
 let mvScope = "upcoming";

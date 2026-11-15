@@ -378,8 +378,8 @@ export function AdhocMeetingsClient({
               </label>
             )}
             <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-              <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" defaultChecked />
-              Que el bot se una a esta reunión (grabe y transcriba)
+              <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" />
+              Que el asistente se una a esta reunión (graba y transcribe; opcional)
             </label>
             {canCreateGoogleMeet && withGoogleMeet && (
               <Input
@@ -688,7 +688,7 @@ export function AdhocMeetingsClient({
                     />
                     <label className="flex items-center gap-1.5 text-xs text-ink-muted">
                       <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" defaultChecked={m.botEnabled} />
-                      Que el bot se una a esta reunión
+                      Que el asistente se una a esta reunión (opcional)
                     </label>
                     {editError?.id === m.id && <p className="text-xs text-danger">{editError.message}</p>}
                     <div className="flex gap-2">

@@ -606,6 +606,7 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
       googleEventId,
       googleCalendarOwnerId,
       status: "SCHEDULED",
+      botEnabled: false, // el asistente es opcional: nadie lo pidió al agendar por WhatsApp
       notes: [
         conflict
           ? "⚠️ Posible choque de horario: otra reunión ya ocupaba esta franja cuando se confirmó. Revisar y reagendar si hace falta. Agendada automáticamente por el bot de calificación."

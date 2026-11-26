@@ -85,6 +85,7 @@ export async function createAdhocMeetingAction(
   let meetingUrl = parsed.data.meetingUrl || null;
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
+  let googleCalendarId: string | null = null;
   const botEnabled = parsed.data.botEnabled ?? false;
 
   // Si quien crea la reunión conectó su Google Calendar personal (Mi
@@ -110,6 +111,7 @@ export async function createAdhocMeetingAction(
       if (event.meetingUrl) meetingUrl = event.meetingUrl;
       googleEventId = event.eventId;
       googleCalendarOwnerId = userId;
+      googleCalendarId = event.calendarId;
     } catch (error) {
       return { error: error instanceof Error ? error.message : "No se pudo crear el evento en Google Calendar." };
     }
@@ -144,6 +146,7 @@ export async function createAdhocMeetingAction(
       meetingUrl,
       googleEventId,
       googleCalendarOwnerId,
+      googleCalendarId,
       guestEmails: guestEmailsResult.emails,
       botEnabled,
       status: "SCHEDULED",
@@ -240,7 +243,7 @@ export async function deleteAdhocMeetingAction(meetingId: string): Promise<Actio
 
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { organizationId: true, opportunityId: true, attachments: true, googleEventId: true, googleCalendarOwnerId: true },
+    select: { organizationId: true, opportunityId: true, attachments: true, googleEventId: true, googleCalendarOwnerId: true, googleCalendarId: true },
   });
   if (!meeting || meeting.organizationId !== organizationId || meeting.opportunityId !== null) {
     return { error: "Reunión no encontrada" };
@@ -251,7 +254,7 @@ export async function deleteAdhocMeetingAction(meetingId: string): Promise<Actio
   await cancelMeetingBotJoin(meetingId);
   if (meeting.googleEventId) {
     if (meeting.googleCalendarOwnerId) {
-      await cancelUserMeetEvent({ userId: meeting.googleCalendarOwnerId, eventId: meeting.googleEventId }).catch(() => {});
+      await cancelUserMeetEvent({ userId: meeting.googleCalendarOwnerId, eventId: meeting.googleEventId, calendarId: meeting.googleCalendarId }).catch(() => {});
     } else {
       const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { googleCalendarId: true } });
       if (org?.googleCalendarId) {
@@ -284,7 +287,7 @@ export async function updateAdhocMeetingAction(meetingId: string, formData: Form
 
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { organizationId: true, opportunityId: true, title: true, scheduledAt: true, meetingUrl: true, googleEventId: true, googleCalendarOwnerId: true },
+    select: { organizationId: true, opportunityId: true, title: true, scheduledAt: true, meetingUrl: true, googleEventId: true, googleCalendarOwnerId: true, googleCalendarId: true },
   });
   if (!meeting || meeting.organizationId !== organizationId || meeting.opportunityId !== null) {
     return { error: "Reunión no encontrada" };
@@ -314,6 +317,7 @@ export async function updateAdhocMeetingAction(meetingId: string, formData: Form
         await updateUserMeetEvent({
           userId: meeting.googleCalendarOwnerId,
           eventId: meeting.googleEventId,
+          calendarId: meeting.googleCalendarId,
           scheduledAt,
           durationMinutes: parsed.data.durationMinutes,
         });
@@ -432,7 +436,7 @@ export async function cancelAdhocMeetingAction(meetingId: string): Promise<Actio
 
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { organizationId: true, opportunityId: true, googleEventId: true, googleCalendarOwnerId: true },
+    select: { organizationId: true, opportunityId: true, googleEventId: true, googleCalendarOwnerId: true, googleCalendarId: true },
   });
   if (!meeting || meeting.organizationId !== organizationId || meeting.opportunityId !== null) {
     return { error: "Reunión no encontrada" };
@@ -440,7 +444,7 @@ export async function cancelAdhocMeetingAction(meetingId: string): Promise<Actio
 
   if (meeting.googleEventId) {
     if (meeting.googleCalendarOwnerId) {
-      await cancelUserMeetEvent({ userId: meeting.googleCalendarOwnerId, eventId: meeting.googleEventId }).catch(() => {});
+      await cancelUserMeetEvent({ userId: meeting.googleCalendarOwnerId, eventId: meeting.googleEventId, calendarId: meeting.googleCalendarId }).catch(() => {});
     } else {
       const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { googleCalendarId: true } });
       if (org?.googleCalendarId) {

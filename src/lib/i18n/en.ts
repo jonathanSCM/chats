@@ -48,6 +48,18 @@ export const en: Record<string, string> = {
   "Conectado como": "Connected as",
   "Desconectando…": "Disconnecting…",
   "Conectar mi Google Calendar": "Connect my Google Calendar",
+  "Calendario de destino":
+    "Destination calendar",
+  "Mi calendario principal":
+    "My primary calendar",
+  "No se pudo leer tu lista de calendarios. Recarga la página o vuelve a conectar Google.":
+    "Your calendar list could not be loaded. Reload the page or reconnect Google.",
+  "Ya no puedes escribir en el calendario elegido. Elige otro.":
+    "You can no longer write to the selected calendar. Choose another one.",
+  "Las reuniones nuevas se crean en este calendario. Las que ya existen se quedan donde están y dejan de sincronizarse desde Google si cambias de calendario.":
+    "New meetings are created in this calendar. Existing ones stay where they are and stop syncing from Google if you switch calendars.",
+  "No se pudo guardar el calendario. Comprueba que puedes escribir en él y vuelve a intentarlo.":
+    "The calendar could not be saved. Check that you can write to it and try again.",
   "Instalar en mi dispositivo": "Install on my device",
   "Acceso directo en tu pantalla de inicio, pantalla completa y avisos de mensajes nuevos.":
     "A shortcut on your home screen, full-screen mode and new-message alerts.",

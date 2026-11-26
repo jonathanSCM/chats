@@ -26,7 +26,7 @@ export async function handleGoogleCalendarSync(rawPayload: unknown): Promise<voi
     let page;
     try {
       page = await client.calendar.events.list({
-        calendarId: "primary",
+        calendarId: client.calendarId,
         syncToken,
         pageToken,
         singleEvents: true,

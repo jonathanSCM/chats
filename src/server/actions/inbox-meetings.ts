@@ -107,6 +107,7 @@ export async function createMeetingFromConversationAction(
   let meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
+  let googleCalendarId: string | null = null;
   const botEnabled = parsed.data.botEnabled ?? false;
   const title = meetingTitleForClient({ title: parsed.data.title, contactName: contact.fullName, phone: contact.phone });
 
@@ -128,6 +129,7 @@ export async function createMeetingFromConversationAction(
       if (event.meetingUrl) meetingUrl = event.meetingUrl;
       googleEventId = event.eventId;
       googleCalendarOwnerId = session.user.id;
+      googleCalendarId = event.calendarId;
     } catch (error) {
       return { error: error instanceof Error ? error.message : "No se pudo crear el evento en Google Calendar." };
     }
@@ -165,6 +167,7 @@ export async function createMeetingFromConversationAction(
       meetingUrl,
       googleEventId,
       googleCalendarOwnerId,
+      googleCalendarId,
       guestEmails: guestEmailsResult.emails,
       botEnabled,
       context: parsed.data.context?.trim() || null,

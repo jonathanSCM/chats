@@ -6,9 +6,10 @@ import { proshopEventStyle } from "@/lib/google-event-style";
 /**
  * Calendario de Google *personal* de cada usuario (a diferencia de
  * `google-calendar.ts`, que usa una sola cuenta compartida por toda la
- * plataforma). Cuando un usuario conecta el suyo desde "Mi Perfil", sus
- * reuniones se crean/editan directo en su calendario "primary" — con
- * sincronización en las dos direcciones vía `calendar.events.watch`.
+ * plataforma). Cuando un usuario conecta el suyo desde Ajustes, sus reuniones
+ * se crean/editan en el calendario de destino que elija (o en el principal si
+ * no eligió) — con sincronización en las dos direcciones vía
+ * `calendar.events.watch` sobre ese mismo calendario.
  */
 
 /**
@@ -35,7 +36,19 @@ function redirectUri(): string {
   return `${appUrl}/api/oauth/google-calendar/callback`;
 }
 
-const SCOPES = ["https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/userinfo.email"];
+// Permisos acotados: listar calendarios (elegir destino), crear/editar eventos y consultar ocupado/libre. Las conexiones
+// antiguas se dieron con el permiso completo `calendar`, que los incluye: siguen sirviendo sin reconectar.
+const SCOPE_BASE = "https://www.googleapis.com/auth/";
+export const CALENDAR_SCOPES = ["calendar.calendarlist.readonly", "calendar.events", "calendar.freebusy"].map((s) => SCOPE_BASE + s);
+const SCOPES = [...CALENDAR_SCOPES, `${SCOPE_BASE}userinfo.email`];
+
+/** Google deja desmarcar permisos uno por uno: devuelve los que faltan (ninguno si concedió el completo). */
+export function missingCalendarScopes(granted: string | null | undefined): string[] {
+  if (!granted) return []; // Google no informó los permisos: no se puede afirmar que falte alguno
+  const set = new Set(granted.split(/\s+/));
+  if (set.has(`${SCOPE_BASE}calendar`)) return [];
+  return CALENDAR_SCOPES.filter((s) => !set.has(s));
+}
 
 export function isGoogleCalendarOAuthEnabled(): boolean {
   return Boolean(
@@ -68,11 +81,18 @@ export async function exchangeGoogleCalendarCode(code: string, userId: string): 
       "Google no devolvió un refresh_token -- si ya habías conectado esta cuenta antes, desconectala primero y volvé a intentar.",
     );
   }
+  if (missingCalendarScopes(tokens.scope).length > 0) {
+    throw new Error("Faltan permisos: vuelve a conectar y marca todas las casillas de Google Calendar.");
+  }
   client.setCredentials(tokens);
 
   const oauth2 = google.oauth2({ version: "v2", auth: client });
   const { data } = await oauth2.userinfo.get();
   if (!data.email) throw new Error("Google no devolvió el email de la cuenta conectada.");
+
+  // Si conecta OTRA cuenta de Google, el calendario elegido antes no existe en ella: se olvida.
+  const previous = await prisma.googleCalendarAccount.findUnique({ where: { userId }, select: { googleEmail: true } });
+  const otherAccount = Boolean(previous && previous.googleEmail !== data.email);
 
   await prisma.googleCalendarAccount.upsert({
     where: { userId },
@@ -84,6 +104,7 @@ export async function exchangeGoogleCalendarCode(code: string, userId: string): 
       tokenExpiresAt: new Date(tokens.expiry_date),
     },
     update: {
+      ...(otherAccount ? { destinationCalendarId: null, destinationCalendarName: null, syncToken: null } : {}),
       googleEmail: data.email,
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
@@ -125,11 +146,70 @@ async function getClientForAccount(account: {
   return client;
 }
 
-async function getCalendarClientForUser(userId: string): Promise<{ calendar: calendar_v3.Calendar; accountId: string } | null> {
+async function getCalendarClientForUser(
+  userId: string,
+): Promise<{ calendar: calendar_v3.Calendar; accountId: string; calendarId: string } | null> {
   const account = await prisma.googleCalendarAccount.findUnique({ where: { userId } });
   if (!account) return null;
   const client = await getClientForAccount(account);
-  return { calendar: google.calendar({ version: "v3", auth: client }), accountId: account.id };
+  return {
+    calendar: google.calendar({ version: "v3", auth: client }),
+    accountId: account.id,
+    calendarId: account.destinationCalendarId || "primary", // donde se crean las reuniones nuevas
+  };
+}
+
+export interface WritableCalendar {
+  id: string;
+  name: string;
+}
+
+/**
+ * Calendarios de la cuenta conectada donde la persona puede escribir y que sirven de destino. El principal no se ofrece:
+ * quien elige un destino quiere separar estas reuniones de su calendario general.
+ */
+export async function listWritableCalendars(userId: string): Promise<WritableCalendar[]> {
+  const client = await getCalendarClientForUser(userId);
+  if (!client) return [];
+  const out: WritableCalendar[] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await client.calendar.calendarList.list({ minAccessRole: "writer", pageToken, maxResults: 250 });
+    for (const item of page.data.items ?? []) {
+      if (item.id && !item.primary && !item.deleted) out.push({ id: item.id, name: item.summaryOverride || item.summary || item.id });
+    }
+    pageToken = page.data.nextPageToken ?? undefined;
+  } while (pageToken);
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Guarda el calendario de destino (o `null` para volver al principal) y mueve la sincronización Google → CRM a ese
+ * calendario. Solo acepta calendarios donde la persona puede escribir.
+ */
+export async function setDestinationCalendar(userId: string, calendarId: string | null): Promise<WritableCalendar | null> {
+  let chosen: WritableCalendar | null = null;
+  if (calendarId) {
+    chosen = (await listWritableCalendars(userId)).find((c) => c.id === calendarId) ?? null;
+    if (!chosen) throw new Error("Ese calendario ya no está disponible o no puedes escribir en él.");
+  }
+  await stopWatch(userId).catch(() => {}); // mientras todavía apunta a la suscripción anterior
+  await prisma.googleCalendarAccount.update({
+    where: { userId },
+    data: {
+      destinationCalendarId: chosen?.id ?? null,
+      destinationCalendarName: chosen?.name ?? null,
+      syncToken: null, // el marcador de sincronización es de un calendario concreto
+      watchChannelId: null,
+      watchResourceId: null,
+      watchToken: null,
+      watchExpiresAt: null,
+    },
+  });
+  await startWatch(userId).catch((error) => {
+    console.warn(`[google-calendar-user] No se pudo suscribir al nuevo calendario de ${userId}:`, error); // el cron reintenta
+  });
+  return chosen;
 }
 
 /**
@@ -183,10 +263,12 @@ export async function hasGoogleCalendarConnected(userId: string): Promise<boolea
 export interface CreatedUserMeetEvent {
   meetingUrl: string | null;
   eventId: string;
+  /** Calendario donde quedó el evento; hay que guardarlo para editarlo o cancelarlo después. */
+  calendarId: string;
 }
 
 /**
- * Crea el evento en el calendario PERSONAL del usuario -- siempre que esté
+ * Crea el evento en el calendario de destino del usuario -- siempre que esté
  * conectado, sin importar cómo haya quedado la reunión: con un link propio
  * ya pegado a mano (`existingMeetingUrl`, se usa tal cual, sin pedirle a
  * Calendar que genere uno nuevo), con "Crear con Google Meet" tildado y sin
@@ -220,7 +302,7 @@ export async function createUserMeetEvent({
   const tz = timeZone ?? (await timeZoneOfUserOrg(userId));
 
   const res = await client.calendar.events.insert({
-    calendarId: "primary",
+    calendarId: client.calendarId,
     conferenceDataVersion: generateMeetLink && !existingMeetingUrl ? 1 : undefined,
     sendUpdates: attendeeEmails?.length ? "all" : "none",
     requestBody: {
@@ -240,7 +322,7 @@ export async function createUserMeetEvent({
   const eventId = res.data.id;
   if (!eventId) throw new Error("Google Calendar no devolvió el evento creado.");
   const meetingUrl = existingMeetingUrl ?? res.data.hangoutLink ?? null;
-  return { meetingUrl, eventId };
+  return { meetingUrl, eventId, calendarId: client.calendarId };
 }
 
 export async function updateUserMeetEvent({
@@ -249,9 +331,12 @@ export async function updateUserMeetEvent({
   scheduledAt,
   durationMinutes,
   timeZone,
+  calendarId,
 }: {
   userId: string;
   eventId: string;
+  /** El guardado en la reunión; null = reuniones de antes, en el principal. */
+  calendarId?: string | null;
   scheduledAt: Date;
   durationMinutes: number;
   /** Zona horaria del evento; sin ella, la de la organización activa de la persona. */
@@ -262,7 +347,7 @@ export async function updateUserMeetEvent({
   const endAt = new Date(scheduledAt.getTime() + durationMinutes * 60_000);
   const tz = timeZone ?? (await timeZoneOfUserOrg(userId));
   await client.calendar.events.patch({
-    calendarId: "primary",
+    calendarId: calendarId || "primary",
     eventId,
     sendUpdates: "all",
     requestBody: {
@@ -272,10 +357,18 @@ export async function updateUserMeetEvent({
   });
 }
 
-export async function cancelUserMeetEvent({ userId, eventId }: { userId: string; eventId: string }): Promise<void> {
+export async function cancelUserMeetEvent({
+  userId,
+  eventId,
+  calendarId,
+}: {
+  userId: string;
+  eventId: string;
+  calendarId?: string | null;
+}): Promise<void> {
   const client = await getCalendarClientForUser(userId);
   if (!client) return;
-  await client.calendar.events.delete({ calendarId: "primary", eventId, sendUpdates: "all" }).catch((error) => {
+  await client.calendar.events.delete({ calendarId: calendarId || "primary", eventId, sendUpdates: "all" }).catch((error) => {
     if (error?.code !== 404 && error?.code !== 410) throw error;
   });
 }
@@ -296,7 +389,7 @@ export async function startWatch(userId: string): Promise<void> {
   const watchToken = randomBytes(24).toString("hex");
 
   const res = await client.calendar.events.watch({
-    calendarId: "primary",
+    calendarId: client.calendarId,
     requestBody: {
       id: channelId,
       type: "web_hook",
@@ -323,7 +416,7 @@ export async function startWatch(userId: string): Promise<void> {
   let syncToken: string | null = null;
   do {
     const page = await client.calendar.events.list({
-      calendarId: "primary",
+      calendarId: client.calendarId,
       timeMin: new Date().toISOString(),
       singleEvents: true,
       pageToken,

@@ -7,7 +7,7 @@ import { GoogleCalendarCard } from "../perfil/_components/google-calendar-card";
 import { InstallAppCard } from "../perfil/_components/install-app-card";
 import { getT } from "@/lib/i18n/server";
 import { ExtensionCard } from "./_components/extension-card";
-import { checkCalendarConnections } from "@/server/services/google-calendar-user";
+import { checkCalendarConnections, listWritableCalendars } from "@/server/services/google-calendar-user";
 
 export default async function SettingsPage({
   searchParams,
@@ -22,12 +22,25 @@ export default async function SettingsPage({
 
   const calendarAccount = await prisma.googleCalendarAccount.findUnique({
     where: { userId: session.user.id },
-    select: { googleEmail: true },
+    select: { googleEmail: true, destinationCalendarId: true, destinationCalendarName: true },
   });
 
   const calendarBroken = calendarAccount
     ? (await checkCalendarConnections([session.user.id])).get(session.user.id) === "broken"
     : false;
+
+  // Si Google no responde, la pantalla igual abre: se avisa en la tarjeta.
+  const destination =
+    calendarAccount && !calendarBroken
+      ? {
+          id: calendarAccount.destinationCalendarId,
+          name: calendarAccount.destinationCalendarName,
+          calendars: await listWritableCalendars(session.user.id).catch((error) => {
+            console.warn("[ajustes] No se pudo listar los calendarios:", error);
+            return null;
+          }),
+        }
+      : null;
 
   const calendarNotice = calendarConnected
     ? { type: "ok" as const, text: t("Google Calendar conectado — tus próximas reuniones se van a crear ahí.") }
@@ -53,7 +66,7 @@ export default async function SettingsPage({
         <CardDescription className="mb-4">
           {t("Conecta tu cuenta para que las reuniones que crees se agenden directo en tu calendario (con sincronización en las dos direcciones: lo que edites acá o en Google se refleja del otro lado).")}
         </CardDescription>
-        <GoogleCalendarCard connectedEmail={calendarAccount?.googleEmail ?? null} notice={calendarNotice} broken={calendarBroken} />
+        <GoogleCalendarCard connectedEmail={calendarAccount?.googleEmail ?? null} notice={calendarNotice} broken={calendarBroken} destination={destination} />
       </Card>
 
       <Card className="mb-6">

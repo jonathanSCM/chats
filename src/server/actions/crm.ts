@@ -503,6 +503,7 @@ export async function createMeetingAction(
   let meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
+  let googleCalendarId: string | null = null;
   const botEnabled = parsed.data.botEnabled ?? false;
   // Lo que ve el cliente en la invitación: solo el título escrito (o "Reunión con {nombre}"), nunca el contexto interno.
   const summary = meetingTitleForClient({
@@ -530,6 +531,7 @@ export async function createMeetingAction(
       if (event.meetingUrl) meetingUrl = event.meetingUrl;
       googleEventId = event.eventId;
       googleCalendarOwnerId = userId;
+      googleCalendarId = event.calendarId;
     } catch (error) {
       return { error: error instanceof Error ? error.message : "No se pudo crear el evento en Google Calendar." };
     }
@@ -563,6 +565,7 @@ export async function createMeetingAction(
       meetingUrl,
       googleEventId,
       googleCalendarOwnerId,
+      googleCalendarId,
       guestEmails: guestEmailsResult.emails,
       botEnabled,
       notes: parsed.data.notes || null,

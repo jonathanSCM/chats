@@ -555,6 +555,7 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
   // del servidor y nadie se enteraba).
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
+  let googleCalendarId: string | null = null;
   let syncError: string | null = null;
 
   const sellerId = conversation.assignedToId ?? (opportunityId ? (await prisma.opportunity.findUnique({ where: { id: opportunityId }, select: { assignedToId: true } }))?.assignedToId ?? null : null);
@@ -569,6 +570,7 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
       });
       googleEventId = event.eventId;
       googleCalendarOwnerId = sellerId;
+      googleCalendarId = event.calendarId;
     } catch (error) {
       console.error("[bot] Error creando el evento en el Google Calendar del vendedor:", error);
       syncError = describeCalendarError(error);
@@ -605,6 +607,7 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
       meetingUrl: null,
       googleEventId,
       googleCalendarOwnerId,
+      googleCalendarId,
       status: "SCHEDULED",
       botEnabled: false, // el asistente es opcional: nadie lo pidió al agendar por WhatsApp
       notes: [

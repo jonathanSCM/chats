@@ -262,6 +262,9 @@ model GoogleCalendarAccount {
   watchToken      String?
   watchExpiresAt  DateTime?
   syncToken       String?   @db.Text
+  // Calendario donde se crean las reuniones de esta persona (lo elige en Ajustes). Sin elegir: el principal.
+  destinationCalendarId   String?
+  destinationCalendarName String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1109,6 +1112,8 @@ model Meeting {
   // que el sync Google → CRM sepa a qué Meeting le pega cada evento.
   googleCalendarOwnerId String?
   googleCalendarOwner   User?             @relation("MeetingGoogleCalendarOwner", fields: [googleCalendarOwnerId], references: [id], onDelete: SetNull)
+  // En qué calendario personal quedó el evento (para editarlo o cancelarlo aunque la persona cambie de destino). null = principal.
+  googleCalendarId      String?
   status                MeetingStatus     @default(SCHEDULED)
   botStatus             MeetingBotStatus?
   vexaSessionId         Int? // id interno de la sesión del bot en Vexa: se sigue la sesión, no el código de la sala

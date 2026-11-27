@@ -7,6 +7,8 @@ import { GoogleCalendarCard } from "../perfil/_components/google-calendar-card";
 import { InstallAppCard } from "../perfil/_components/install-app-card";
 import { getT } from "@/lib/i18n/server";
 import { ExtensionCard } from "./_components/extension-card";
+import { AvailabilityForm } from "../perfil/_components/availability-form";
+import { parseWeeklyRanges } from "@/lib/meeting-availability";
 import { checkCalendarConnections, listWritableCalendars } from "@/server/services/google-calendar-user";
 
 export default async function SettingsPage({
@@ -24,6 +26,14 @@ export default async function SettingsPage({
     where: { userId: session.user.id },
     select: { googleEmail: true, destinationCalendarId: true, destinationCalendarName: true },
   });
+
+  const [availability, activeOrg] = await Promise.all([
+    prisma.userAvailability.findUnique({ where: { userId: session.user.id } }),
+    session.user.organizationId
+      ? prisma.organization.findUnique({ where: { id: session.user.organizationId }, select: { timezone: true } })
+      : null,
+  ]);
+  const savedRanges = parseWeeklyRanges(availability?.weekly ?? []);
 
   const calendarBroken = calendarAccount
     ? (await checkCalendarConnections([session.user.id])).get(session.user.id) === "broken"
@@ -67,6 +77,20 @@ export default async function SettingsPage({
           {t("Conecta tu cuenta para que las reuniones que crees se agenden directo en tu calendario (con sincronización en las dos direcciones: lo que edites acá o en Google se refleja del otro lado).")}
         </CardDescription>
         <GoogleCalendarCard connectedEmail={calendarAccount?.googleEmail ?? null} notice={calendarNotice} broken={calendarBroken} destination={destination} />
+      </Card>
+
+      <Card className="mb-6">
+        <CardTitle className="mb-1">{t("Disponibilidad para reuniones")}</CardTitle>
+        <CardDescription className="mb-4">
+          {t("Cuándo puedes reunirte con leads, en tu zona horaria. Se usa en las reuniones conjuntas: solo se ofrecen los horarios en que todas las personas están libres.")}
+        </CardDescription>
+        <AvailabilityForm
+          initial={{
+            timezone: availability?.timezone ?? activeOrg?.timezone ?? "America/La_Paz",
+            weekly: savedRanges.ok ? savedRanges.value : [],
+            blockedDates: availability?.blockedDates ?? [],
+          }}
+        />
       </Card>
 
       <Card className="mb-6">

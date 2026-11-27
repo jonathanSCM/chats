@@ -19,7 +19,7 @@ Quien no use agendamiento conjunto sigue como hoy.
 | # | Fase | Criterios | Estado |
 |---|---|---|---|
 | 1 | Permisos de Google y calendario de destino | A1, A2 | Hecha |
-| 2 | Perfil: zona horaria, franjas semanales, fechas bloqueadas; parámetros y equipo | B | Pendiente |
+| 2 | Perfil: zona horaria, franjas semanales, fechas bloqueadas; parámetros y equipo | B | Hecha |
 | 3 | Motor de horarios: franjas ∩ franjas − ocupado (`freeBusy`) | C | Pendiente |
 | 4 | Bot y creación de la cita (bloqueo, reverificación, Meet, invitados, ficha); **impedir agendar sin calendario de destino** (A3) | C9, D11, D12 | Pendiente |
 | 5 | Línea de tiempo, reprogramar/cancelar, avisos | C10, D13, D14 | Pendiente |

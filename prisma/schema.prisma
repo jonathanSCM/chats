@@ -214,6 +214,7 @@ model User {
   botAccess               BotMember[]
   recordedMeetings        Meeting[]                @relation("MeetingRecordedBy")
   googleCalendarAccount   GoogleCalendarAccount?
+  availability            UserAvailability?
   ownedMeetings           Meeting[]                @relation("MeetingGoogleCalendarOwner")
 
   @@index([organizationId])
@@ -250,25 +251,58 @@ model OrganizationMembership {
  * habilita el sync en la otra dirección (Google → CRM).
  */
 model GoogleCalendarAccount {
-  id              String    @id @default(cuid())
-  userId          String    @unique
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  googleEmail     String
-  accessToken     String    @db.Text
-  refreshToken    String    @db.Text
-  tokenExpiresAt  DateTime
-  watchChannelId  String?
-  watchResourceId String?
-  watchToken      String?
-  watchExpiresAt  DateTime?
-  syncToken       String?   @db.Text
+  id                      String    @id @default(cuid())
+  userId                  String    @unique
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleEmail             String
+  accessToken             String    @db.Text
+  refreshToken            String    @db.Text
+  tokenExpiresAt          DateTime
+  watchChannelId          String?
+  watchResourceId         String?
+  watchToken              String?
+  watchExpiresAt          DateTime?
+  syncToken               String?   @db.Text
   // Calendario donde se crean las reuniones de esta persona (lo elige en Ajustes). Sin elegir: el principal.
   destinationCalendarId   String?
   destinationCalendarName String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   @@map("google_calendar_accounts")
+}
+
+// Cuándo puede reunirse cada persona (reuniones conjuntas): franjas semanales en SU zona horaria y fechas bloqueadas.
+// Ver lib/meeting-availability.ts.
+model UserAvailability {
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  timezone     String
+  weekly       Json // [{ day: 0-6, start: "09:00", end: "12:00" }]
+  blockedDates String[] @default([]) // "AAAA-MM-DD"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("user_availability")
+}
+
+// Quiénes deben estar libres a la vez para agendar con los leads de un número de WhatsApp. El evento se crea en el
+// calendario de destino de `ownerUserId`; `memberUserIds` van como invitados.
+model MeetingTeam {
+  botId           String   @id
+  bot             Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(false)
+  ownerUserId     String
+  memberUserIds   String[] @default([])
+  durationMinutes Int      @default(30)
+  bufferMinutes   Int      @default(15)
+  leadHours       Int      @default(24)
+  horizonDays     Int      @default(14)
+  minSlots        Int      @default(3) // si quedan menos horarios en común, se avisa
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("meeting_teams")
 }
 
 // ─── Tokens de un solo uso (reset de password, verificación de email) ──
@@ -319,6 +353,7 @@ model OrganizationInvite {
 // ─── Bots ───────────────────────────────────────────────────────
 
 model Bot {
+  meetingTeam            MeetingTeam?
   id                     String       @id @default(cuid())
   organizationId         String
   organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

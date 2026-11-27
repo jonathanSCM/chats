@@ -16,6 +16,7 @@ import { LEAD_AUTO_ASSIGN_AVAILABLE } from "@/lib/lead-assignment";
 import { AutoAssignSettings } from "./_components/auto-assign-settings";
 import { AutoTrackSettings } from "./_components/auto-track-settings";
 import { BookingSettingsForm } from "./_components/booking-settings-form";
+import { MeetingTeamForm } from "./_components/meeting-team-form";
 import { PipelineStagesList } from "./_components/pipeline-stages-list";
 import { ServicesList } from "./_components/services-list";
 import { BotAccessMatrix } from "./_components/bot-access-matrix";
@@ -128,6 +129,29 @@ export default async function OrganizationSettingsPage({
     (t) => (t.key !== "suborganizaciones" || showSubOrgs) && (t.key !== "plan" || showPlanTab),
   );
   const tab: TabKey = visibleTabs.some((t) => t.key === seccion) ? (seccion as TabKey) : "general";
+
+  // Reuniones conjuntas (pestaña Ventas): configuración por número y qué le falta a cada persona.
+  const memberIds = memberships.map((m) => m.user.id);
+  const [meetingTeams, teamCalendars, availabilities] =
+    tab === "ventas"
+      ? await Promise.all([
+          prisma.meetingTeam.findMany({ where: { botId: { in: bots.map((b) => b.id) } } }),
+          prisma.googleCalendarAccount.findMany({ where: { userId: { in: memberIds } }, select: { userId: true, destinationCalendarName: true } }),
+          prisma.userAvailability.findMany({ where: { userId: { in: memberIds } }, select: { userId: true, weekly: true } }),
+        ])
+      : [[], [], []];
+  const teamPeople = memberships.map((m) => {
+    const calendar = teamCalendars.find((c) => c.userId === m.user.id);
+    const weekly = availabilities.find((a) => a.userId === m.user.id)?.weekly;
+    return {
+      userId: m.user.id,
+      name: m.user.name || m.user.email,
+      calendarConnected: Boolean(calendar),
+      destinationName: calendar?.destinationCalendarName ?? null,
+      hasAvailability: Array.isArray(weekly) && weekly.length > 0,
+    };
+  });
+
   const parent = org.parentId ? await prisma.organization.findUnique({ where: { id: org.parentId }, select: { name: true } }) : null;
 
   // Modo "custom": el dueño ve cuánto lleva usado de su tope mensual (solo lectura).
@@ -396,6 +420,38 @@ export default async function OrganizationSettingsPage({
                 currentLeadHours={org.bookingLeadHours}
               />
             </SettingRow>
+
+            {bots.length > 0 && (
+              <SettingRow
+                title={tr("Reuniones conjuntas")}
+                summary={meetingTeams.some((m) => m.enabled) ? tr("Activado") : tr("Desactivado")}
+                description={tr("Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. Todavía no cambia lo que ofrece el bot.")}
+              >
+                <div className="space-y-3">
+                  {bots.map((bot) => {
+                    const team = meetingTeams.find((m) => m.botId === bot.id);
+                    return (
+                      <MeetingTeamForm
+                        key={bot.id}
+                        botName={bot.name}
+                        people={teamPeople}
+                        initial={{
+                          botId: bot.id,
+                          enabled: team?.enabled ?? false,
+                          ownerUserId: team?.ownerUserId ?? "",
+                          memberUserIds: team?.memberUserIds ?? [],
+                          durationMinutes: team?.durationMinutes ?? 30,
+                          bufferMinutes: team?.bufferMinutes ?? 15,
+                          leadHours: team?.leadHours ?? 24,
+                          horizonDays: team?.horizonDays ?? 14,
+                          minSlots: team?.minSlots ?? 3,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </SettingRow>
+            )}
 
             <SettingRow
               title={tr("Seguimiento automático de leads")}

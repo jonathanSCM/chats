@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/server/db/client";
 import { requireSession } from "@/server/auth/guards";
 import { audit } from "@/server/services/audit";
@@ -404,6 +405,8 @@ const contactSchema = z.object({
   city: z.string().max(80).optional(),
   company: z.string().max(120).optional(),
   jobTitle: z.string().max(80).optional(),
+  country: z.string().max(80).optional(),
+  source: z.string().max(80).optional(),
 });
 
 export async function updateContactAction(
@@ -424,9 +427,30 @@ export async function updateContactAction(
     city: formData.get("city") || undefined,
     company: formData.get("company") || undefined,
     jobTitle: formData.get("jobTitle") || undefined,
+    country: formData.get("country") || undefined,
+    source: formData.get("source") || undefined,
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  // El teléfono une al contacto con su chat: solo se corrige si todavía no tiene conversación (lead cargado a mano).
+  let phone: string | undefined;
+  if (formData.has("phone")) {
+    const digits = String(formData.get("phone")).replace(/\D/g, "");
+    if (digits !== contact.phone.replace(/\D/g, "")) {
+      if (digits.length < 7 || digits.length > 15) return { error: "Escribe un teléfono válido, con código de país." };
+      const chats = await prisma.conversation.count({
+        where: { bot: { organizationId: contact.organizationId }, OR: [{ contactId }, { customerPhone: contact.phone }] },
+      });
+      if (chats > 0) return { error: "Este cliente ya tiene un chat de WhatsApp: su número no se puede cambiar." };
+      const taken = await prisma.contact.findFirst({
+        where: { organizationId: contact.organizationId, phone: digits, id: { not: contactId } },
+        select: { id: true },
+      });
+      if (taken) return { error: "Ya hay otro contacto con ese teléfono." };
+      phone = digits;
+    }
   }
 
   // La empresa es un registro propio de la organización: se reutiliza si ya existe con ese nombre.
@@ -450,8 +474,13 @@ export async function updateContactAction(
       city: parsed.data.city || null,
       companyId,
       jobTitle: parsed.data.jobTitle || null,
+      // Solo si el formulario trae el campo: la ficha del chat no los tiene y no debe borrarlos.
+      ...(formData.has("country") ? { country: parsed.data.country?.trim() || null } : {}),
+      ...(formData.has("source") ? { source: parsed.data.source?.trim() || null } : {}),
+      ...(phone ? { phone } : {}),
     },
   });
 
+  revalidatePath("/dashboard/seguimiento");
   return { error: null, message: "Contacto actualizado." };
 }

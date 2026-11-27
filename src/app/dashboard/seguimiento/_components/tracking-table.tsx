@@ -2,7 +2,7 @@
 
 import { DUE_COLOR, leadScoreColor } from "@/lib/status-colors";
 import { TranscriptUpload } from "./transcript-upload";
-import { useActionState, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -77,6 +77,7 @@ import { scheduledAtToUtcHidden, utcIsoToLocalInputValue } from "@/lib/datetime-
 import { BOT_STATUS_CONFIG } from "@/lib/meeting-bot-status";
 import { KanbanBoard } from "./kanban-board";
 import { AnalysisView } from "./analysis-view";
+import { ContactCardForm, type ContactCard } from "./contact-card-form";
 import { deriveAlerts, urgencyRank, type DerivedAlert } from "@/lib/opportunity-alerts";
 
 
@@ -87,6 +88,7 @@ export interface Row {
   phone: string;
   city: string;
   leadSource: string;
+  contact: ContactCard;
   service: string;
   need: string;
   stage: PipelineStage;
@@ -1601,6 +1603,8 @@ function CreateForm({
   );
 }
 
+const noSubscribe = () => () => {};
+
 function DetailPanel({
   row,
   currentUserId,
@@ -1622,6 +1626,9 @@ function DetailPanel({
 }) {
   const [isPending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  // En el servidor no hay <body> donde montar el panel (se abre ya renderizado con ?open=): solo en el navegador.
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState<"action" | "date" | null>(null);
   const locked = !editable || isPending;
@@ -1638,6 +1645,8 @@ function DetailPanel({
   // Se monta en el <body>: si queda dentro del árbol de la página, cualquier
   // ancestro con transform (por ejemplo la animación de entrada) lo atrapa y
   // el panel se recorta al alto del contenido en vez de cubrir la pantalla.
+  if (!inBrowser) return null;
+
   return createPortal(
     <div data-portal className="fixed inset-0 z-[100] flex justify-end">
       <button
@@ -1654,6 +1663,7 @@ function DetailPanel({
             </h2>
             <p className=" text-[13px] text-ink-faint">
               {row.phone}
+              {row.contact.company && ` · ${row.contact.company}`}
               {row.city && ` · ${row.city}`}
             </p>
             <Link
@@ -1662,11 +1672,23 @@ function DetailPanel({
             >
               <MessageCircle size={11} /> Ir al chat
             </Link>
+            {editable && (
+              <button
+                type="button"
+                onClick={() => setEditingContact((v) => !v)}
+                aria-expanded={editingContact}
+                className="ml-1.5 mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-ink-muted hover:border-accent-dim hover:text-accent"
+              >
+                <Pencil size={11} /> Ficha del cliente
+              </button>
+            )}
           </div>
           <button type="button" onClick={onClose} className="cursor-pointer text-ink-faint hover:text-ink">
             <X size={18} />
           </button>
         </div>
+
+        {editingContact && <ContactCardForm key={row.contact.id} contact={row.contact} onClose={() => setEditingContact(false)} />}
 
         <div className="space-y-4">
           {!editable && (

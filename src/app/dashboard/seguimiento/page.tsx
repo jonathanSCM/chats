@@ -67,7 +67,20 @@ export default async function SeguimientoPage({
       },
       include: {
         stage: true,
-        contact: { select: { id: true, fullName: true, phone: true, city: true, source: true } },
+        contact: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            email: true,
+            jobTitle: true,
+            city: true,
+            country: true,
+            source: true,
+            company: { select: { name: true } },
+            _count: { select: { conversations: true } },
+          },
+        },
         assignedTo: { select: { id: true, name: true, email: true, color: true } },
         meetings: {
           select: {
@@ -145,6 +158,18 @@ export default async function SeguimientoPage({
     phone: o.contact.phone,
     city: o.contact.city ?? "",
     leadSource: o.contact.source ?? "",
+    contact: {
+      id: o.contact.id,
+      fullName: o.contact.fullName ?? "",
+      phone: o.contact.phone,
+      email: o.contact.email ?? "",
+      company: o.contact.company?.name ?? "",
+      jobTitle: o.contact.jobTitle ?? "",
+      city: o.contact.city ?? "",
+      country: o.contact.country ?? "",
+      source: o.contact.source ?? "",
+      hasConversation: o.contact._count.conversations > 0,
+    },
     service: o.serviceInterest ?? "",
     need: o.needSummary ?? o.title,
     stage: o.stage,

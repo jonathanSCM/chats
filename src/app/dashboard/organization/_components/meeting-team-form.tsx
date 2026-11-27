@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { saveMeetingTeamAction, type MeetingTeamInput } from "@/server/actions/meeting-availability";
+import { previewJointSlotsAction, saveMeetingTeamAction, type MeetingTeamInput, type SlotPreview } from "@/server/actions/meeting-availability";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/client";
@@ -21,6 +21,64 @@ const NUMBERS = [
   { key: "horizonDays", label: "Días de agenda", min: 1, max: 60 },
   { key: "minSlots", label: "Avisar si quedan menos horarios que", min: 0, max: 50 },
 ] as const;
+
+const PROBLEMS: Record<NonNullable<SlotPreview["problems"]>[number]["reason"], string> = {
+  not_member: "ya no pertenece a la organización",
+  calendar_not_connected: "no conectó Google Calendar",
+  calendar_disconnected: "su Google Calendar se desconectó",
+  calendar_error: "no se pudo consultar su calendario",
+  no_destination: "no eligió calendario de destino",
+  no_availability: "no definió sus franjas",
+};
+
+function SlotsPreview({ botId }: { botId: string }) {
+  const t = useT();
+  const [preview, setPreview] = useState<SlotPreview | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={() =>
+          startTransition(async () => {
+            setPreview(await previewJointSlotsAction(botId).catch(() => ({ error: "No se pudieron calcular los horarios." })));
+          })
+        }
+        className="text-xs text-accent hover:underline disabled:opacity-50"
+      >
+        {isPending ? t("Consultando calendarios…") : t("Ver horarios en común")}
+      </button>
+      {preview?.error && <p className="text-xs text-danger">{t(preview.error)}</p>}
+      {preview?.problems && (
+        <div className="text-xs text-danger">
+          <p>{t("No se ofrece ningún horario:")}</p>
+          <ul>
+            {preview.problems.map((p) => (
+              <li key={p.name + p.reason}>
+                {p.name}: {t(PROBLEMS[p.reason])}
+                {p.detail ? ` — ${p.detail}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {preview?.days && (
+        <div className="max-h-56 space-y-1 overflow-y-auto text-xs text-ink">
+          <p className="text-ink-muted">
+            {t("{n} horarios, en hora de {zone} (según la configuración guardada)", { n: String(preview.total ?? 0), zone: preview.zone ?? "" })}
+          </p>
+          {preview.days.map((d) => (
+            <p key={d.date}>
+              <strong>{d.date}:</strong> {d.times.join(" · ")}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function MeetingTeamForm({ botName, initial, people }: { botName: string; initial: MeetingTeamInput; people: TeamPerson[] }) {
   const t = useT();
@@ -98,6 +156,8 @@ export function MeetingTeamForm({ botName, initial, people }: { botName: string;
               </div>
             ))}
           </div>
+
+          <SlotsPreview botId={team.botId} />
 
           {selected.length > 0 && (
             <ul className="space-y-1 text-xs">

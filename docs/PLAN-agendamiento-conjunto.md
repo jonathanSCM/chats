@@ -20,7 +20,7 @@ Quien no use agendamiento conjunto sigue como hoy.
 |---|---|---|---|
 | 1 | Permisos de Google y calendario de destino | A1, A2 | Hecha |
 | 2 | Perfil: zona horaria, franjas semanales, fechas bloqueadas; parámetros y equipo | B | Hecha |
-| 3 | Motor de horarios: franjas ∩ franjas − ocupado (`freeBusy`) | C | Pendiente |
+| 3 | Motor de horarios: franjas ∩ franjas − ocupado (`freeBusy`), con vista previa en Organización > Ventas | C7, C8, motor de C10 | Hecha |
 | 4 | Bot y creación de la cita (bloqueo, reverificación, Meet, invitados, ficha); **impedir agendar sin calendario de destino** (A3) | C9, D11, D12 | Pendiente |
 | 5 | Línea de tiempo, reprogramar/cancelar, avisos | C10, D13, D14 | Pendiente |
 | 6 | Prueba real con las dos cuentas | Todos | Pendiente |
@@ -29,7 +29,8 @@ Quien no use agendamiento conjunto sigue como hoy.
 
 - Fase 4/5: hoy las reuniones ligadas a una oportunidad no tienen reprogramar/cancelar contra Google (solo las sueltas de
   Reuniones). Hace falta para D13.
-- Fase 3: añadir a la política de privacidad la consulta de ocupado/libre.
+- Fase 3: se consultan TODOS los calendarios (todavía sin opción de excluir). Si uno no responde, no se ofrece ningún horario
+  y se muestra cuál es.
 - Permisos de Google: se sigue pidiendo `calendar` completo + `userinfo.email`, igual que antes. **No hay que cambiar nada en
   Google Cloud ni reconectar.** La nota técnica de la historia proponía permisos más acotados; se descartó para no repetir la
   declaración y verificación.

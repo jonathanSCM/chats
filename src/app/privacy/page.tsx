@@ -63,8 +63,8 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <strong className="text-ink">Qué datos usamos:</strong> tu dirección de correo de Google (para identificar
-              la cuenta conectada), los nombres de los calendarios en los que puedes escribir (para que elijas dónde se crean tus
-              reuniones) y los eventos de tu calendario relacionados con las reuniones agendadas desde el CRM
+              la cuenta conectada), la lista de tus calendarios (para que elijas dónde se crean tus reuniones), los intervalos en que
+              figuras ocupado (para no ofrecer horarios que se crucen con tu agenda, sin leer de qué se trata cada uno) y los eventos de tu calendario relacionados con las reuniones agendadas desde el CRM
               (título, fecha, hora, invitados y enlace de Google Meet).
             </li>
             <li>

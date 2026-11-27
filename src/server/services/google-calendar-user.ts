@@ -36,11 +36,12 @@ function redirectUri(): string {
   return `${appUrl}/api/oauth/google-calendar/callback`;
 }
 
-// Permisos acotados: listar calendarios (elegir destino), crear/editar eventos y consultar ocupado/libre. Las conexiones
-// antiguas se dieron con el permiso completo `calendar`, que los incluye: siguen sirviendo sin reconectar.
+// Se pide el permiso completo `calendar`, el que la aplicación ya tiene declarado en Google Cloud: cubre listar calendarios
+// (elegir destino), crear/editar eventos y consultar ocupado/libre. Pedir los acotados obligaría a declararlos y verificarlos.
 const SCOPE_BASE = "https://www.googleapis.com/auth/";
-export const CALENDAR_SCOPES = ["calendar.calendarlist.readonly", "calendar.events", "calendar.freebusy"].map((s) => SCOPE_BASE + s);
-const SCOPES = [...CALENDAR_SCOPES, `${SCOPE_BASE}userinfo.email`];
+const SCOPES = [`${SCOPE_BASE}calendar`, `${SCOPE_BASE}userinfo.email`];
+/** Lo mínimo que el CRM necesita si no se concedió el permiso completo. */
+const CALENDAR_SCOPES = ["calendar.calendarlist.readonly", "calendar.events", "calendar.freebusy"].map((s) => SCOPE_BASE + s);
 
 /** Google deja desmarcar permisos uno por uno: devuelve los que faltan (ninguno si concedió el completo). */
 export function missingCalendarScopes(granted: string | null | undefined): string[] {

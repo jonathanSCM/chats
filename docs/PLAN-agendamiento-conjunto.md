@@ -30,8 +30,8 @@ Quien no use agendamiento conjunto sigue como hoy.
 - Fase 4/5: hoy las reuniones ligadas a una oportunidad no tienen reprogramar/cancelar contra Google (solo las sueltas de
   Reuniones). Hace falta para D13.
 - Fase 3: añadir a la política de privacidad la consulta de ocupado/libre.
-- Antes de publicar: declarar en Google Cloud los permisos `calendar.calendarlist.readonly`, `calendar.events`,
-  `calendar.freebusy` y `userinfo.email`, y revisar el estado de verificación de la aplicación. Las conexiones antiguas (permiso
-  `calendar` completo) siguen funcionando sin reconectar.
+- Permisos de Google: se sigue pidiendo `calendar` completo + `userinfo.email`, igual que antes. **No hay que cambiar nada en
+  Google Cloud ni reconectar.** La nota técnica de la historia proponía permisos más acotados; se descartó para no repetir la
+  declaración y verificación.
 - Al cambiar de calendario de destino, las reuniones ya creadas se pueden editar y cancelar desde el CRM, pero sus cambios
   hechos en Google dejan de sincronizarse (hay una sola suscripción por persona).

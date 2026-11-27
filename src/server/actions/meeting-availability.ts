@@ -55,6 +55,7 @@ export interface SlotPreview {
   total?: number;
   days?: { date: string; times: string[] }[];
   problems?: { name: string; reason: JointProblemReason; detail?: string }[];
+  warnings?: { name: string; calendar: string }[];
 }
 
 /** Vista previa, para el dueño, de los horarios en común que se le podrían ofrecer a un lead ahora mismo. */
@@ -79,7 +80,13 @@ export async function previewJointSlotsAction(botId: string): Promise<SlotPrevie
     const date = day.format(slot);
     days.set(date, [...(days.get(date) ?? []), time.format(slot)]);
   }
-  return { error: null, zone: zoneLabel(timeZone), total: result.slots.length, days: [...days].map(([date, times]) => ({ date, times })) };
+  return {
+    error: null,
+    zone: zoneLabel(timeZone),
+    total: result.slots.length,
+    days: [...days].map(([date, times]) => ({ date, times })),
+    warnings: result.warnings.map(({ name, calendar }) => ({ name, calendar })),
+  };
 }
 
 /** Configura el equipo de reunión de un número de WhatsApp (solo el dueño de la organización). */

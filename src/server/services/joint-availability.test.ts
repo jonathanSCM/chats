@@ -102,7 +102,25 @@ describe("getJointAvailability", () => {
     expect(await problems()).toEqual(["ivan:calendar_disconnected"]);
   });
 
-  it("un calendario que no responde impide ofrecer horarios (no se ofrece a ciegas)", async () => {
+  it("un calendario ajeno de solo lectura que falla se omite con aviso; no bloquea", async () => {
+    m.list.mockImplementation(async (who: string) => ({
+      data: { items: [{ id: `${who}-primary`, primary: true, accessRole: "owner" }, { id: `${who}-feriados`, summary: "Feriados", accessRole: "reader" }] },
+    }));
+    m.freebusy.mockImplementation(async (who: string, args: Query) =>
+      who === "ivan" ? { data: { calendars: { "ivan-primary": { busy: [] }, "ivan-feriados": { errors: [{ reason: "notFound" }] } } } } : answer(args),
+    );
+    const res = await getJointAvailability("bot", NOW);
+    expect(res.status === "ok" && res.slots.length).toBe(3);
+    expect(res.status === "ok" && res.warnings).toEqual([{ userId: "ivan", name: "Iván", calendar: "Feriados" }]);
+  });
+
+  it("si falla el principal sí se bloquea, aunque venga como solo lectura", async () => {
+    m.list.mockResolvedValue({ data: { items: [{ id: "p", primary: true, accessRole: "reader", summary: "Principal" }] } });
+    m.freebusy.mockResolvedValue({ data: { calendars: { p: { errors: [{ reason: "internalError" }] } } } });
+    expect(await problems()).toEqual(["mariana:calendar_error", "ivan:calendar_error"]);
+  });
+
+  it("un calendario propio que no responde impide ofrecer horarios (no se ofrece a ciegas)", async () => {
     m.freebusy.mockImplementation(async (who: string, args: Query) =>
       who === "ivan" ? { data: { calendars: { "ivan-primary": { busy: [] }, "ivan-otro": { errors: [{ reason: "notFound" }] } } } } : answer(args),
     );

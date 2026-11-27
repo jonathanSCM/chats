@@ -69,6 +69,11 @@ function SlotsPreview({ botId }: { botId: string }) {
           <p className="text-ink-muted">
             {t("{n} horarios, en hora de {zone} (según la configuración guardada)", { n: String(preview.total ?? 0), zone: preview.zone ?? "" })}
           </p>
+          {preview.warnings?.map((w) => (
+            <p key={w.name + w.calendar} className="text-danger">
+              {t("No se tuvo en cuenta el calendario «{calendar}» de {name}: Google no permite consultarlo.", { calendar: w.calendar, name: w.name })}
+            </p>
+          ))}
           {preview.days.map((d) => (
             <p key={d.date}>
               <strong>{d.date}:</strong> {d.times.join(" · ")}

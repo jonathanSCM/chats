@@ -188,24 +188,35 @@ const FREEBUSY_MAX_CALENDARS = 50; // tope de la API por consulta
 
 /**
  * Ocupado de una persona en TODOS sus calendarios (el principal incluido), con su propia conexión. Si Google no puede
- * responder por alguno, se lanza un error: es preferible no ofrecer horarios a ofrecerlos a ciegas.
+ * responder por uno de SU agenda (principal, destino o donde puede escribir) se lanza un error: es preferible no ofrecer
+ * horarios a ofrecerlos a ciegas. Si el que falla es uno ajeno en solo lectura (feriados, suscripciones, el de otra
+ * persona), se omite y se devuelve su nombre en `skipped` para avisar, sin bloquear todo.
  */
-export async function getUserBusy(userId: string, from: Date, to: Date): Promise<{ start: number; end: number }[]> {
+export async function getUserBusy(
+  userId: string,
+  from: Date,
+  to: Date,
+): Promise<{ busy: { start: number; end: number }[]; skipped: string[] }> {
   const client = await getCalendarClientForUser(userId);
   if (!client) throw new Error("Este usuario no tiene Google Calendar conectado.");
 
-  const calendars: { id: string; name: string }[] = [];
+  const calendars: { id: string; name: string; own: boolean }[] = [];
   let pageToken: string | undefined;
   do {
     const page = await client.calendar.calendarList.list({ pageToken, maxResults: 250, showHidden: true });
     for (const item of page.data.items ?? []) {
-      if (item.id && !item.deleted) calendars.push({ id: item.id, name: item.summaryOverride || item.summary || item.id });
+      if (!item.id || item.deleted) continue;
+      // Solo se considera ajeno cuando Google dice expresamente que es de solo lectura.
+      const readOnly = item.accessRole === "reader" || item.accessRole === "freeBusyReader";
+      const own = !readOnly || Boolean(item.primary) || item.id === client.calendarId;
+      calendars.push({ id: item.id, name: item.summaryOverride || item.summary || item.id, own });
     }
     pageToken = page.data.nextPageToken ?? undefined;
   } while (pageToken);
   if (calendars.length === 0) throw new Error("Google no devolvió ningún calendario.");
 
   const busy: { start: number; end: number }[] = [];
+  const skipped: string[] = [];
   for (let i = 0; i < calendars.length; i += FREEBUSY_MAX_CALENDARS) {
     const chunk = calendars.slice(i, i + FREEBUSY_MAX_CALENDARS);
     const { data } = await client.calendar.freebusy.query({
@@ -214,7 +225,9 @@ export async function getUserBusy(userId: string, from: Date, to: Date): Promise
     for (const calendar of chunk) {
       const result = data.calendars?.[calendar.id];
       if (!result || result.errors?.length) {
-        throw new CalendarBusyError(calendar.name, result?.errors?.[0]?.reason ?? "sin respuesta");
+        if (calendar.own) throw new CalendarBusyError(calendar.name, result?.errors?.[0]?.reason ?? "sin respuesta");
+        skipped.push(calendar.name);
+        continue;
       }
       for (const period of result.busy ?? []) {
         const start = Date.parse(period.start ?? "");
@@ -224,7 +237,7 @@ export async function getUserBusy(userId: string, from: Date, to: Date): Promise
       }
     }
   }
-  return busy;
+  return { busy, skipped };
 }
 
 export class CalendarBusyError extends Error {

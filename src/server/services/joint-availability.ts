@@ -34,7 +34,8 @@ export interface JointTeamInfo {
 export type JointAvailability =
   | { status: "disabled" }
   | { status: "unavailable"; team: JointTeamInfo; problems: JointProblem[] }
-  | { status: "ok"; team: JointTeamInfo; slots: Date[] };
+  // `warnings`: calendarios ajenos (solo lectura) que Google no dejó consultar y no se tuvieron en cuenta.
+  | { status: "ok"; team: JointTeamInfo; slots: Date[]; warnings: { userId: string; name: string; calendar: string }[] };
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -64,7 +65,9 @@ export async function getJointAvailability(botId: string, now: Date = new Date()
   const to = new Date(now.getTime() + (team.horizonDays + 1) * DAY);
 
   const results = await Promise.all(
-    userIds.map(async (userId): Promise<{ problem: JointProblem } | { person: PersonAvailability }> => {
+    userIds.map(async (userId): Promise<
+      { problem: JointProblem } | { person: PersonAvailability; warnings: { userId: string; name: string; calendar: string }[] }
+    > => {
       const member = memberships.find((m) => m.userId === userId);
       const name = member?.user.name || member?.user.email || "Persona fuera del equipo";
       const problem = (reason: JointProblemReason, detail?: string) => ({ problem: { userId, name, reason, ...(detail ? { detail } : {}) } });
@@ -78,8 +81,11 @@ export async function getJointAvailability(botId: string, now: Date = new Date()
       if (!availability || !weekly.ok || weekly.value.length === 0) return problem("no_availability");
 
       try {
-        const busy = await getUserBusy(userId, from, to);
-        return { person: { timezone: availability.timezone, weekly: weekly.value, blockedDates: availability.blockedDates, busy } };
+        const { busy, skipped } = await getUserBusy(userId, from, to);
+        return {
+          person: { timezone: availability.timezone, weekly: weekly.value, blockedDates: availability.blockedDates, busy },
+          warnings: skipped.map((calendar) => ({ userId, name, calendar })),
+        };
       } catch (error) {
         console.warn(`[joint-availability] No se pudo consultar el calendario de ${userId}:`, error instanceof Error ? error.message : error);
         if (isRevokedGrantError(error)) return problem("calendar_disconnected");
@@ -93,5 +99,5 @@ export async function getJointAvailability(botId: string, now: Date = new Date()
 
   const people = results.flatMap((r) => ("person" in r ? [r.person] : []));
   const slots = jointSlots(people, team, now);
-  return { status: "ok", team: info, slots };
+  return { status: "ok", team: info, slots, warnings: results.flatMap((r) => ("warnings" in r ? r.warnings : [])) };
 }

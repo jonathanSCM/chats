@@ -341,4 +341,5 @@ export const en: Record<string, string> = {
   "{n} horarios, en hora de {zone} (según la configuración guardada)": "{n} slots, in {zone} time (based on the saved settings)",
   "No se pudieron calcular los horarios.": "The time slots could not be calculated.",
   "Activa y guarda las reuniones conjuntas de este número para ver los horarios.": "Enable and save joint meetings for this number to see the time slots.",
+  "No se tuvo en cuenta el calendario «{calendar}» de {name}: Google no permite consultarlo.": "{name}'s calendar «{calendar}» was not taken into account: Google does not allow checking it.",
 };

@@ -29,8 +29,9 @@ Quien no use agendamiento conjunto sigue como hoy.
 
 - Fase 4/5: hoy las reuniones ligadas a una oportunidad no tienen reprogramar/cancelar contra Google (solo las sueltas de
   Reuniones). Hace falta para D13.
-- Fase 3: se consultan TODOS los calendarios (todavía sin opción de excluir). Si uno no responde, no se ofrece ningún horario
-  y se muestra cuál es.
+- Fase 3: se consultan TODOS los calendarios. Si no responde uno propio (principal, destino o con permiso de escritura) no se
+  ofrece ningún horario; si es uno ajeno de solo lectura, se omite y se avisa en la vista previa. En la fase 5, incluir ese
+  aviso en las notificaciones.
 - Permisos de Google: se sigue pidiendo `calendar` completo + `userinfo.email`, igual que antes. **No hay que cambiar nada en
   Google Cloud ni reconectar.** La nota técnica de la historia proponía permisos más acotados; se descartó para no repetir la
   declaración y verificación.

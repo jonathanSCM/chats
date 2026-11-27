@@ -19,7 +19,7 @@ import { decrypt } from "@/lib/crypto";
 import { resolveAdInfo } from "@/server/services/meta-ads";
 import { recordAttributionTouch } from "@/server/services/meta-attribution";
 import { getAvailableSlots } from "@/server/services/availability";
-import { sendHourList, confirmMeetingSlot } from "@/server/services/ai/qualification-bot";
+import { sendHourList, confirmMeetingSlot, handleBookingEmailReply } from "@/server/services/ai/qualification-bot";
 import { getZonedParts } from "@/lib/timezone";
 import { firstUrl } from "@/lib/urls";
 
@@ -176,6 +176,7 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
       customerPhone: true,
       botPaused: true,
       muted: true,
+      pendingSlotAt: true,
     },
   });
 
@@ -208,6 +209,11 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
   }
   if (inbound.interactiveReply?.id.startsWith("slot:")) {
     await confirmMeetingSlot(conversationId, inbound.interactiveReply.id.slice("slot:".length));
+    return;
+  }
+
+  // Reuniones conjuntas: se le pidió el correo para la invitación; este texto es su respuesta.
+  if (conversation.pendingSlotAt && inbound.text && (await handleBookingEmailReply(conversationId, inbound.text))) {
     return;
   }
 

@@ -309,7 +309,7 @@ export const en: Record<string, string> = {
   "Hay una fecha bloqueada no válida.": "One of the blocked dates is not valid.",
   "Hay demasiadas fechas bloqueadas.": "Too many blocked dates.",
   "Reuniones conjuntas": "Joint meetings",
-  "Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. Todavía no cambia lo que ofrece el bot.": "For a WhatsApp number, offer only times when several people are free at once. It does not change what the bot offers yet.",
+  "Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. El bot ofrece esos horarios, pide el correo del lead (opcional) y crea la cita con enlace de Meet.": "For a WhatsApp number, offer only times when several people are free at once. The bot offers those times, asks for the lead's email (optional) and creates the meeting with a Meet link.",
   "conectar Google Calendar": "connect Google Calendar",
   "elegir calendario de destino": "choose a destination calendar",
   "definir sus franjas": "set their time ranges",

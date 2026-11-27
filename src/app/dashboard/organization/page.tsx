@@ -425,7 +425,7 @@ export default async function OrganizationSettingsPage({
               <SettingRow
                 title={tr("Reuniones conjuntas")}
                 summary={meetingTeams.some((m) => m.enabled) ? tr("Activado") : tr("Desactivado")}
-                description={tr("Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. Todavía no cambia lo que ofrece el bot.")}
+                description={tr("Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. El bot ofrece esos horarios, pide el correo del lead (opcional) y crea la cita con enlace de Meet.")}
               >
                 <div className="space-y-3">
                   {bots.map((bot) => {

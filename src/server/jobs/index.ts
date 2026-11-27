@@ -11,6 +11,7 @@ import { handleFetchLinkPreview } from "./handlers/fetch-link-preview";
 import { handleMetaConversionEvent } from "./handlers/meta-conversion-event";
 import { handleMetaAdsSync } from "./handlers/meta-ads-sync";
 import { handleMeetingSummary } from "./handlers/meeting-summary";
+import { handleJointBookingTimeout } from "./handlers/joint-booking-timeout";
 import { handleIntegrationWebhookDelivery, markIntegrationDeliveryFailed } from "@/server/integrations/delivery";
 import { markBotReplyFailed } from "@/server/services/ai/qualification-bot";
 
@@ -34,6 +35,7 @@ const handlers: Record<string, JobHandler> = {
   meta_conversion_event: handleMetaConversionEvent,
   meta_ads_sync: handleMetaAdsSync,
   meeting_summary: handleMeetingSummary,
+  joint_booking_timeout: handleJointBookingTimeout,
   integration_webhook_delivery: handleIntegrationWebhookDelivery,
 };
 

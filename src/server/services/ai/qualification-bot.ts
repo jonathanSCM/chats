@@ -11,6 +11,15 @@ import { createUserMeetEvent, hasGoogleCalendarConnected } from "@/server/servic
 import { zoneLabel } from "@/lib/timezone";
 import { linkAttributionToOpportunity } from "@/server/services/meta-attribution";
 import { autoAssignLead } from "@/server/services/lead-assignment";
+import { getJointAvailability } from "@/server/services/joint-availability";
+import {
+  answerPendingEmail,
+  bookPendingWithoutEmail,
+  chooseJointSlot,
+  offerJointDays,
+  offerJointHours,
+  type BookingChannel,
+} from "@/server/services/joint-booking";
 import { MODELS, runStructured } from "./client";
 import {
   clientAnsweredMeetingInvitation,
@@ -169,6 +178,8 @@ Reglas duras, siempre:
 
 interface ConversationForBot {
   id: string;
+  botId: string;
+  pendingSlotAt: Date | null;
   organizationId: string;
   timezone: string;
   bookingWindow: string;
@@ -184,7 +195,7 @@ interface ConversationForBot {
   /** Cómo se presenta el bot: nombre de la empresa y, si tiene, nombre propio del asistente. */
   brandCompany: string;
   brandAssistant: string | null;
-  contact: { id: string; fullName: string | null; phone: string; jobTitle: string | null } | null;
+  contact: { id: string; fullName: string | null; phone: string; jobTitle: string | null; email: string | null } | null;
 }
 
 export async function loadConversation(conversationId: string): Promise<ConversationForBot | null> {
@@ -197,13 +208,15 @@ export async function loadConversation(conversationId: string): Promise<Conversa
           whatsappConnection: true,
         },
       },
-      contact: { select: { id: true, fullName: true, phone: true, jobTitle: true } },
+      contact: { select: { id: true, fullName: true, phone: true, jobTitle: true, email: true } },
     },
   });
   if (!conversation || !conversation.bot.whatsappConnection?.verified) return null;
 
   return {
     id: conversation.id,
+    botId: conversation.botId,
+    pendingSlotAt: conversation.pendingSlotAt,
     organizationId: conversation.bot.organizationId,
     timezone: conversation.bot.organization.timezone,
     bookingWindow: describeBookingWindow(conversation.bot.organization),
@@ -412,6 +425,84 @@ async function sendListAndSave(
   ]);
 }
 
+/** La oportunidad abierta del contacto, o una nueva si no tiene (para no perder la reunión). */
+async function ensureBookingOpportunity(conversation: ConversationForBot): Promise<string | null> {
+  let opportunityId: string | null = null;
+  if (conversation.contact) {
+    const existingOpen = await prisma.opportunity.findFirst({
+      where: { contactId: conversation.contact.id, archivedAt: null, stage: { role: null } },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (existingOpen) {
+      opportunityId = existingOpen.id;
+    } else {
+      const stages = await getOrgStages(conversation.organizationId);
+      const entryStage = defaultEntryStage(stages);
+      if (entryStage) {
+        opportunityId = (
+          await prisma.opportunity.create({
+            data: {
+              organizationId: conversation.organizationId,
+              contactId: conversation.contact.id,
+              stageId: entryStage.id,
+              title: conversation.contact.fullName || "Lead calificado por el bot",
+              needSummary: conversation.botMemory ?? "",
+              needStatus: "CONFIRMED",
+              aiMemory: conversation.botMemory,
+              aiMemoryUpdatedAt: conversation.botMemory ? new Date() : null,
+              assignedToId: null,
+            },
+            select: { id: true },
+          })
+        ).id;
+        await linkAttributionToOpportunity(conversation.id, opportunityId);
+      }
+    }
+  }
+  return opportunityId;
+}
+
+/** Cómo hablarle al lead desde el agendamiento conjunto. */
+function bookingChannel(conversation: ConversationForBot): BookingChannel {
+  const name = conversation.contact?.fullName || conversation.customerName || conversation.customerPhone;
+  return {
+    conversationId: conversation.id,
+    botId: conversation.botId,
+    organizationId: conversation.organizationId,
+    lead: { name, phone: conversation.customerPhone, contactId: conversation.contact?.id ?? null, email: conversation.contact?.email ?? null },
+    say: (text) => sendAndSave(conversation, text),
+    list: (params, recordedAs) => sendListAndSave(conversation, params, recordedAs),
+    handOff: (reason) => escalate(conversation, reason),
+    notify: (preview) =>
+      notifyNewMessage({
+        conversationId: conversation.id,
+        organizationId: conversation.organizationId,
+        assignedToId: conversation.assignedToId,
+        customerLabel: conversation.customerName || conversation.customerPhone,
+        preview,
+      }).catch((error) => console.error("[bot] Error notificando reunión agendada:", error)),
+    ensureOpportunity: () => ensureBookingOpportunity(conversation),
+  };
+}
+
+/** Respuesta escrita del lead mientras se esperaba su correo. Devuelve false si no había nada pendiente. */
+export async function handleBookingEmailReply(conversationId: string, text: string): Promise<boolean> {
+  const conversation = await loadConversation(conversationId);
+  if (!conversation?.pendingSlotAt) return false;
+  // Si el horario ya pasó, la pregunta quedó vieja: el mensaje sigue su camino normal.
+  if (conversation.pendingSlotAt.getTime() <= Date.now()) return false;
+  await answerPendingEmail(bookingChannel(conversation), conversation.pendingSlotAt, text);
+  return true;
+}
+
+/** El lead no contestó la pregunta del correo: se agenda sin él. */
+export async function finishPendingBooking(conversationId: string, slot: Date): Promise<void> {
+  const conversation = await loadConversation(conversationId);
+  if (!conversation || slot.getTime() <= Date.now()) return;
+  await bookPendingWithoutEmail(bookingChannel(conversation), slot);
+}
+
 /**
  * Primer paso del agendamiento por lista de WhatsApp: ofrece los días con
  * hueco real (no horarios sueltos, para no repetir el mismo día varias
@@ -425,6 +516,9 @@ async function sendListAndSave(
 export async function sendDayList(conversationId: string): Promise<void> {
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
+
+  const joint = await getJointAvailability(conversation.botId);
+  if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint);
 
   const days = await getAvailableDays(conversation.organizationId, 8);
   if (days.length === 0) {
@@ -448,6 +542,9 @@ export async function sendDayList(conversationId: string): Promise<void> {
 export async function sendHourList(conversationId: string, dateKey: string): Promise<void> {
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
+
+  const joint = await getJointAvailability(conversation.botId);
+  if (joint.status !== "disabled") return offerJointHours(bookingChannel(conversation), joint, dateKey);
 
   const slots = await getAvailableSlots(conversation.organizationId, 8, 30, dateKey);
   if (slots.length === 0) {
@@ -482,39 +579,10 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
   const slotDate = new Date(isoDate);
   if (Number.isNaN(slotDate.getTime())) return;
 
-  let opportunityId: string | null = null;
-  if (conversation.contact) {
-    const existingOpen = await prisma.opportunity.findFirst({
-      where: { contactId: conversation.contact.id, archivedAt: null, stage: { role: null } },
-      select: { id: true },
-      orderBy: { createdAt: "desc" },
-    });
-    if (existingOpen) {
-      opportunityId = existingOpen.id;
-    } else {
-      const stages = await getOrgStages(conversation.organizationId);
-      const entryStage = defaultEntryStage(stages);
-      if (entryStage) {
-        opportunityId = (
-          await prisma.opportunity.create({
-            data: {
-              organizationId: conversation.organizationId,
-              contactId: conversation.contact.id,
-              stageId: entryStage.id,
-              title: conversation.contact.fullName || "Lead calificado por el bot",
-              needSummary: conversation.botMemory ?? "",
-              needStatus: "CONFIRMED",
-              aiMemory: conversation.botMemory,
-              aiMemoryUpdatedAt: conversation.botMemory ? new Date() : null,
-              assignedToId: null,
-            },
-            select: { id: true },
-          })
-        ).id;
-        await linkAttributionToOpportunity(conversation.id, opportunityId);
-      }
-    }
-  }
+  const joint = await getJointAvailability(conversation.botId);
+  if (joint.status !== "disabled") return chooseJointSlot(bookingChannel(conversation), joint, slotDate);
+
+  const opportunityId = await ensureBookingOpportunity(conversation);
 
   // El modelo puede repetir el turno, o el cliente puede volver a tocar la
   // lista vieja -- sin este chequeo, cada vez así crearía otra Meeting

@@ -21,6 +21,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@/server/db/client", () => ({
   prisma: {
     conversation: { findUnique: m.conversationFind, update: vi.fn() },
+    meetingTeam: { findUnique: vi.fn().mockResolvedValue(null) },
     opportunity: { findFirst: m.opportunityFindFirst, findUnique: m.opportunityFindUnique, create: vi.fn() },
     meeting: { findFirst: m.meetingFindFirst, create: m.meetingCreate },
     organization: { findUniqueOrThrow: m.orgFind },

@@ -352,6 +352,8 @@ export async function createUserMeetEvent({
   existingMeetingUrl,
   generateMeetLink,
   timeZone,
+  description,
+  requireDestination,
 }: {
   userId: string;
   summary: string;
@@ -360,11 +362,15 @@ export async function createUserMeetEvent({
   attendeeEmails?: string[];
   existingMeetingUrl?: string | null;
   generateMeetLink?: boolean;
+  description?: string;
+  /** Falla en vez de usar el calendario principal si no hay uno de destino (reuniones conjuntas). */
+  requireDestination?: boolean;
   /** Zona horaria del evento; sin ella, la de la organización activa de la persona. */
   timeZone?: string;
 }): Promise<CreatedUserMeetEvent> {
   const client = await getCalendarClientForUser(userId);
   if (!client) throw new Error("Este usuario no tiene Google Calendar conectado.");
+  if (requireDestination && client.calendarId === "primary") throw new Error("Este usuario no eligió un calendario de destino.");
   const endAt = new Date(scheduledAt.getTime() + durationMinutes * 60_000);
   const tz = timeZone ?? (await timeZoneOfUserOrg(userId));
 
@@ -374,6 +380,7 @@ export async function createUserMeetEvent({
     sendUpdates: attendeeEmails?.length ? "all" : "none",
     requestBody: {
       summary,
+      description,
       ...proshopEventStyle(),
       start: { dateTime: scheduledAt.toISOString(), ...(tz ? { timeZone: tz } : {}) },
       end: { dateTime: endAt.toISOString(), ...(tz ? { timeZone: tz } : {}) },

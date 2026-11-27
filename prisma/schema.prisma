@@ -478,6 +478,9 @@ enum KnowledgeCategory {
 // ─── Conversaciones ─────────────────────────────────────────────
 
 model Conversation {
+  // Horario elegido por el lead mientras se le pide su correo (reuniones conjuntas). Ver services/joint-booking.ts.
+  pendingSlotAt DateTime?
+
   id            String   @id @default(cuid())
   botId         String
   bot           Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)

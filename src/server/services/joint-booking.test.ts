@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   cancelEvent: vi.fn(),
   enqueue: vi.fn(),
   cancelJob: vi.fn(),
+  alert: vi.fn(),
+  timeline: vi.fn(),
 }));
 
 vi.mock("@/server/db/client", () => ({
@@ -25,8 +27,13 @@ vi.mock("@/server/db/client", () => ({
     $transaction: (fn: (tx: unknown) => unknown) => fn({ $executeRaw: m.lock }),
   },
 }));
+vi.mock("@/server/services/joint-alerts", () => ({ alertJointTeam: m.alert }));
+vi.mock("@/server/services/meeting-timeline", () => ({ recordMeetingEvent: m.timeline }));
 vi.mock("@/server/jobs/queue", () => ({ enqueueOrReschedule: m.enqueue, cancelJob: m.cancelJob }));
-vi.mock("@/server/services/joint-availability", () => ({ getJointAvailability: m.availability }));
+vi.mock("@/server/services/joint-availability", async (original) => ({
+  JOINT_PROBLEM_TEXT: (await original<typeof import("./joint-availability")>()).JOINT_PROBLEM_TEXT,
+  getJointAvailability: m.availability,
+}));
 vi.mock("@/server/services/google-calendar-user", () => ({ createUserMeetEvent: m.createEvent, cancelUserMeetEvent: m.cancelEvent }));
 
 import { answerPendingEmail, bookPendingWithoutEmail, chooseJointSlot, offerJointDays, offerJointHours, type BookingChannel } from "./joint-booking";
@@ -38,7 +45,7 @@ const available = (slots: Date[] = [SLOT, at("2027-11-29T14:45:00Z"), at("2027-1
   status: "ok" as const,
   slots,
   warnings: [],
-  team: { ownerUserId: "mariana", memberUserIds: ["ivan"], durationMinutes: 30, minSlots: 3, ownerTimezone: "America/Lima" },
+  team: { ownerUserId: "mariana", memberUserIds: ["ivan"], durationMinutes: 30, minSlots: 3, horizonDays: 14, ownerTimezone: "America/Lima" },
 });
 
 function channel(email: string | null = null) {
@@ -96,6 +103,7 @@ describe("ofrecer horarios", () => {
     await offerJointDays(c, { status: "unavailable", team: available().team, problems: [{ userId: "ivan", name: "Iván", reason: "calendar_disconnected" }] });
     expect(c.list).not.toHaveBeenCalled();
     expect(c.handOff.mock.calls[0][0]).toContain("Iván (su Google Calendar se desconectó)");
+    expect(m.alert).toHaveBeenCalledWith("bot-pe", expect.objectContaining({ status: "unavailable" }));
   });
 });
 
@@ -122,6 +130,7 @@ describe("correo del lead", () => {
     expect(m.createEvent.mock.calls[0][0].description).toContain("https://crm.test/dashboard/seguimiento?open=op1");
     expect(m.meetingCreate.mock.calls[0][0].data).toMatchObject({ googleCalendarId: "proshop", meetingUrl: "https://meet.google.com/abc", opportunityId: "op1" });
     expect(said(c)).toContain("https://meet.google.com/abc");
+    expect(m.timeline).toHaveBeenCalledWith({ opportunityId: "op1", conversationId: "conv" }, { kind: "booked", scheduledAt: SLOT }, "America/Lima");
   });
 
   it("si no quiere darlo se agenda igual y el enlace le llega por WhatsApp", async () => {

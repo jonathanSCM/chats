@@ -859,7 +859,8 @@ function MeetingsPanel({
     }
     setCancelingId(null);
     startTransition(async () => {
-      await cancelMeetingAction(id);
+      const result = await cancelMeetingAction(id);
+      if (result.error) window.alert(result.error);
       onChanged();
     });
   }

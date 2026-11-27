@@ -406,11 +406,14 @@ export async function updateUserMeetEvent({
   durationMinutes,
   timeZone,
   calendarId,
+  summary,
 }: {
   userId: string;
   eventId: string;
   /** El guardado en la reunión; null = reuniones de antes, en el principal. */
   calendarId?: string | null;
+  /** Solo si cambió el título. */
+  summary?: string;
   scheduledAt: Date;
   durationMinutes: number;
   /** Zona horaria del evento; sin ella, la de la organización activa de la persona. */
@@ -425,6 +428,7 @@ export async function updateUserMeetEvent({
     eventId,
     sendUpdates: "all",
     requestBody: {
+      ...(summary ? { summary } : {}),
       start: { dateTime: scheduledAt.toISOString(), ...(tz ? { timeZone: tz } : {}) },
       end: { dateTime: endAt.toISOString(), ...(tz ? { timeZone: tz } : {}) },
     },

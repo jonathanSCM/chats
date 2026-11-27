@@ -16,6 +16,15 @@ export type JointProblemReason =
   | "no_destination"
   | "no_availability";
 
+export const JOINT_PROBLEM_TEXT: Record<JointProblemReason, string> = {
+  not_member: "ya no pertenece a la organización",
+  calendar_not_connected: "no conectó Google Calendar",
+  calendar_disconnected: "su Google Calendar se desconectó",
+  calendar_error: "no se pudo consultar su calendario",
+  no_destination: "no eligió calendario de destino",
+  no_availability: "no definió sus franjas",
+};
+
 export interface JointProblem {
   userId: string;
   name: string;
@@ -28,6 +37,7 @@ export interface JointTeamInfo {
   memberUserIds: string[];
   durationMinutes: number;
   minSlots: number;
+  horizonDays: number;
   ownerTimezone: string | null;
 }
 
@@ -58,6 +68,7 @@ export async function getJointAvailability(botId: string, now: Date = new Date()
     memberUserIds: team.memberUserIds,
     durationMinutes: team.durationMinutes,
     minSlots: team.minSlots,
+    horizonDays: team.horizonDays,
     ownerTimezone: availabilities.find((a) => a.userId === team.ownerUserId)?.timezone ?? null,
   };
   const from = new Date(now.getTime() - DAY);

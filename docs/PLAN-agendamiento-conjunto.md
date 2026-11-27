@@ -22,16 +22,14 @@ Quien no use agendamiento conjunto sigue como hoy.
 | 2 | Perfil: zona horaria, franjas semanales, fechas bloqueadas; parámetros y equipo | B | Hecha |
 | 3 | Motor de horarios: franjas ∩ franjas − ocupado (`freeBusy`), con vista previa en Organización > Ventas | C7, C8, motor de C10 | Hecha |
 | 4 | Bot y creación de la cita (bloqueo, reverificación, Meet, invitados, ficha); impedir agendar sin calendario de destino | A3, C9, D11, D12 | Hecha |
-| 5 | Línea de tiempo, reprogramar/cancelar, avisos | C10, D13, D14 | Pendiente |
+| 5 | Línea de tiempo (aviso en el chat), reprogramar/cancelar contra Google, avisos al equipo (correo y notificación, máx. uno al día por motivo) | C10, D13, D14 | Hecha |
 | 6 | Prueba real con las dos cuentas | Todos | Pendiente |
 
 ## Notas para las fases siguientes
 
-- Fase 4/5: hoy las reuniones ligadas a una oportunidad no tienen reprogramar/cancelar contra Google (solo las sueltas de
-  Reuniones). Hace falta para D13.
+- Reprogramar desde el CRM no comprueba la disponibilidad conjunta de la hora nueva: la elige quien edita.
 - Fase 3: se consultan TODOS los calendarios. Si no responde uno propio (principal, destino o con permiso de escritura) no se
-  ofrece ningún horario; si es uno ajeno de solo lectura, se omite y se avisa en la vista previa. En la fase 5, incluir ese
-  aviso en las notificaciones.
+  ofrece ningún horario; si es uno ajeno de solo lectura, se omite y se avisa en la vista previa. Ese aviso solo se ve en la vista previa.
 - Permisos de Google: se sigue pidiendo `calendar` completo + `userinfo.email`, igual que antes. **No hay que cambiar nada en
   Google Cloud ni reconectar.** La nota técnica de la historia proponía permisos más acotados; se descartó para no repetir la
   declaración y verificación.

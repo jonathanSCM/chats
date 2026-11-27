@@ -1,6 +1,8 @@
 import { prisma } from "@/server/db/client";
 import { cancelJob, enqueueOrReschedule } from "@/server/jobs/queue";
-import { getJointAvailability, type JointAvailability } from "@/server/services/joint-availability";
+import { getJointAvailability, JOINT_PROBLEM_TEXT, type JointAvailability } from "@/server/services/joint-availability";
+import { alertJointTeam } from "@/server/services/joint-alerts";
+import { recordMeetingEvent } from "@/server/services/meeting-timeline";
 import { cancelUserMeetEvent, createUserMeetEvent } from "@/server/services/google-calendar-user";
 import type { InteractiveListRow } from "@/server/services/whatsapp";
 import { zoneLabel } from "@/lib/timezone";
@@ -54,23 +56,16 @@ const zoneOf = (a: Available) => a.team.ownerTimezone ?? FALLBACK_ZONE;
 /** Disponibilidad lista para ofrecer; si no se puede, avisa al lead, pasa la conversación al equipo y devuelve null. */
 async function usable(channel: BookingChannel, availability: JointAvailability): Promise<Available | null> {
   if (availability.status === "ok" && availability.slots.length > 0) return availability;
+  await alertJointTeam(channel.botId, availability); // el equipo se entera en el momento
   const reason =
     availability.status === "unavailable"
-      ? `No se pueden ofrecer horarios: ${availability.problems.map((p) => `${p.name} (${p.detail ?? PROBLEM_TEXT[p.reason]})`).join("; ")}.`
+      ? `No se pueden ofrecer horarios: ${availability.problems.map((p) => `${p.name} (${p.detail ?? JOINT_PROBLEM_TEXT[p.reason]})`).join("; ")}.`
       : "No quedan horarios en común para ofrecer al lead.";
   await channel.say("Mmm, por ahora no tengo horarios para ofrecerte 🙏 Te paso con alguien del equipo para coordinar directamente.");
   await channel.handOff(reason);
   return null;
 }
 
-const PROBLEM_TEXT = {
-  not_member: "ya no pertenece a la organización",
-  calendar_not_connected: "no conectó Google Calendar",
-  calendar_disconnected: "su Google Calendar se desconectó",
-  calendar_error: "no se pudo consultar su calendario",
-  no_destination: "no eligió calendario de destino",
-  no_availability: "no definió sus franjas",
-} as const;
 
 /** El lead volvió a mirar horarios: la elección anterior (a la espera del correo) ya no vale. */
 async function dropPending(conversationId: string): Promise<void> {
@@ -305,6 +300,7 @@ export async function bookJointSlot(channel: BookingChannel, slot: Date, leadEma
       .filter(Boolean)
       .join("\n"),
   );
+  await recordMeetingEvent({ opportunityId, conversationId: channel.conversationId }, { kind: "booked", scheduledAt: slot }, outcome.zone);
   await channel.notify(
     outcome.meetingUrl ? `📅 El bot agendó una reunión para ${f.full(slot)}` : `⚠️ Reunión agendada para ${f.full(slot)} sin enlace de Meet — revisar`,
   );

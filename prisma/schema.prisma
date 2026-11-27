@@ -299,6 +299,9 @@ model MeetingTeam {
   leadHours       Int      @default(24)
   horizonDays     Int      @default(14)
   minSlots        Int      @default(3) // si quedan menos horarios en común, se avisa
+  // Último aviso enviado al equipo (ver services/joint-alerts.ts).
+  alertSignature  String?
+  alertSentAt     DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

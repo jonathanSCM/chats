@@ -27,7 +27,10 @@ export function isPushConfigured(): boolean {
 interface PushPayload {
   title: string;
   body: string;
-  conversationId: string;
+  conversationId?: string;
+  /** Página a abrir al tocarla (si no es un mensaje de chat). */
+  url?: string;
+  tag?: string;
 }
 
 // Manda la notificación a todos los dispositivos registrados de un usuario.

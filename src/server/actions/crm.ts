@@ -14,13 +14,13 @@ import { saveMediaFile, deleteMediaFile } from "@/lib/media-storage";
 import { parseGuestEmails } from "@/lib/guest-emails";
 import {
   createMeetEvent,
-  updateMeetEvent,
-  cancelMeetEvent,
   getOrCreateOrgCalendar,
   isGoogleMeetEnabled,
 } from "@/server/services/google-calendar";
 import { createUserMeetEvent, hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
 import { scheduleMeetingBotJoin, cancelMeetingBotJoin, stopMeetingBot } from "@/server/services/meeting-bot";
+import { cancelCalendarEvent, rescheduleCalendarEvent } from "@/server/services/meeting-calendar";
+import { recordMeetingEvent } from "@/server/services/meeting-timeline";
 import { requestMeetingSummaryPdf } from "@/server/services/meeting-transcript";
 import { generateMeetingSummary } from "@/server/services/meeting-summary";
 import { PDFParse } from "pdf-parse";
@@ -693,12 +693,7 @@ export async function deleteMeetingAction(meetingId: string): Promise<ActionStat
   await prisma.meeting.delete({ where: { id: meetingId } });
   await Promise.all(meeting.attachments.map((a) => deleteMediaFile(a.url)));
   await cancelMeetingBotJoin(meetingId);
-  if (meeting.googleEventId) {
-    const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { googleCalendarId: true } });
-    if (org?.googleCalendarId) {
-      await cancelMeetEvent({ calendarId: org.googleCalendarId, eventId: meeting.googleEventId }).catch(() => {});
-    }
-  }
+  await cancelCalendarEvent(meeting); // borrar es limpieza: se intenta en Google, pero no se bloquea
   revalidatePath(PATH);
   return { error: null };
 }
@@ -753,22 +748,12 @@ export async function updateMeetingAction(meetingId: string, formData: FormData)
   const botEnabled = parsed.data.botEnabled ?? false;
   const meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
 
-  if (meeting.googleEventId) {
-    const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { googleCalendarId: true } });
-    if (org?.googleCalendarId) {
-      try {
-        await updateMeetEvent({
-          calendarId: org.googleCalendarId,
-          eventId: meeting.googleEventId,
-          scheduledAt,
-          durationMinutes: parsed.data.durationMinutes,
-          // Si cambió el título, la invitación del cliente también lo muestra nuevo.
-          summary: parsed.data.title?.trim() && parsed.data.title.trim() !== meeting.title ? parsed.data.title.trim() : undefined,
-        });
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : "No se pudo actualizar el evento en Google Calendar." };
-      }
-    }
+  const newTitle = parsed.data.title?.trim() && parsed.data.title.trim() !== meeting.title ? parsed.data.title.trim() : undefined;
+  const moved = meeting.scheduledAt.getTime() !== scheduledAt.getTime();
+  // Solo se toca Google si cambió algo que está en la invitación (cada cambio avisa por correo a los invitados).
+  if (moved || newTitle || meeting.durationMinutes !== parsed.data.durationMinutes) {
+    const synced = await rescheduleCalendarEvent(meeting, { scheduledAt, durationMinutes: parsed.data.durationMinutes, summary: newTitle });
+    if (synced.error) return { error: synced.error };
   }
 
   await prisma.meeting.update({
@@ -783,7 +768,8 @@ export async function updateMeetingAction(meetingId: string, formData: FormData)
     },
   });
 
-  if (meeting.scheduledAt.getTime() !== scheduledAt.getTime()) {
+  if (moved) {
+    await recordMeetingEvent({ opportunityId: meeting.opportunityId }, { kind: "rescheduled", scheduledAt, before: meeting.scheduledAt });
     await audit({
       entityType: "Meeting",
       entityId: meetingId,
@@ -822,15 +808,14 @@ export async function cancelMeetingAction(meetingId: string): Promise<ActionStat
     return { error: "Este cliente está asignado a otro vendedor." };
   }
 
-  if (meeting.googleEventId) {
-    const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { googleCalendarId: true } });
-    if (org?.googleCalendarId) {
-      await cancelMeetEvent({ calendarId: org.googleCalendarId, eventId: meeting.googleEventId }).catch(() => {});
-    }
-  }
+  const synced = await cancelCalendarEvent(meeting);
+  if (synced.error) return { error: synced.error };
 
   await cancelMeetingBotJoin(meetingId);
   await prisma.meeting.update({ where: { id: meetingId }, data: { status: "CANCELED" } });
+  if (meeting.status !== "CANCELED") {
+    await recordMeetingEvent({ opportunityId: meeting.opportunityId }, { kind: "canceled", scheduledAt: meeting.scheduledAt });
+  }
   await audit({
     entityType: "Meeting",
     entityId: meetingId,

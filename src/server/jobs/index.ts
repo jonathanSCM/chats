@@ -12,6 +12,7 @@ import { handleMetaConversionEvent } from "./handlers/meta-conversion-event";
 import { handleMetaAdsSync } from "./handlers/meta-ads-sync";
 import { handleMeetingSummary } from "./handlers/meeting-summary";
 import { handleJointBookingTimeout } from "./handlers/joint-booking-timeout";
+import { handleJointAvailabilityCheck } from "./handlers/joint-availability-check";
 import { handleIntegrationWebhookDelivery, markIntegrationDeliveryFailed } from "@/server/integrations/delivery";
 import { markBotReplyFailed } from "@/server/services/ai/qualification-bot";
 
@@ -36,6 +37,7 @@ const handlers: Record<string, JobHandler> = {
   meta_ads_sync: handleMetaAdsSync,
   meeting_summary: handleMeetingSummary,
   joint_booking_timeout: handleJointBookingTimeout,
+  joint_availability_check: handleJointAvailabilityCheck,
   integration_webhook_delivery: handleIntegrationWebhookDelivery,
 };
 

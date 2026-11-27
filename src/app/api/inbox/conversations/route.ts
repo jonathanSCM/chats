@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/server/auth";
 import { prisma } from "@/server/db/client";
+import { TIMELINE_PREFIX } from "@/lib/meeting-timeline-prefix";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -89,7 +90,10 @@ export async function GET(request: Request) {
         // escalamiento — en cuanto alguien manda un mensaje, deja de serlo).
         botActive: c.bot.aiQualificationEnabled && !c.botPaused,
         needsAttention:
-          c.bot.aiQualificationEnabled && c.botPaused && c.messages[0]?.role === "SYSTEM",
+          c.bot.aiQualificationEnabled &&
+          c.botPaused &&
+          c.messages[0]?.role === "SYSTEM" &&
+          !c.messages[0].content.startsWith(TIMELINE_PREFIX),
         assignedTo: c.assignedTo
           ? {
               id: c.assignedTo.id,

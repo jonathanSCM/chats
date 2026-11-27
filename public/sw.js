@@ -21,18 +21,25 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       // Un tag por conversación: los mensajes nuevos del mismo chat
       // reemplazan la notificación anterior en vez de apilarse.
-      tag: payload.conversationId ?? "general",
+      tag: payload.tag ?? payload.conversationId ?? "general",
       renotify: true,
       // Sin esto, Windows la retira del Action Center a los pocos segundos
       // si no hay interacción — se queda hasta que alguien la toca o cierra.
       requireInteraction: true,
-      data: { conversationId: payload.conversationId },
+      data: { conversationId: payload.conversationId, url: payload.url },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+
+  // Avisos que no son de un chat (p. ej. sobre la agenda) abren su propia página; solo rutas del propio panel.
+  const url = event.notification.data?.url;
+  if (typeof url === "string" && url.startsWith("/dashboard")) {
+    event.waitUntil(self.clients.openWindow(url));
+    return;
+  }
 
   const target = "/dashboard/inbox";
 

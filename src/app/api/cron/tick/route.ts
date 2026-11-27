@@ -76,6 +76,15 @@ async function syncMetaAdsIfDue(): Promise<void> {
   }
 }
 
+/** Una revisión por hora de cada número con reuniones conjuntas (se procesa en el siguiente tick). */
+async function enqueueJointAvailabilityChecks(): Promise<void> {
+  const teams = await prisma.meetingTeam.findMany({ where: { enabled: true }, select: { botId: true } });
+  const hour = new Date().toISOString().slice(0, 13);
+  for (const { botId } of teams) {
+    await enqueue({ type: "joint_availability_check", payload: { botId }, uniqueKey: `joint-check-${botId}-${hour}` });
+  }
+}
+
 /**
  * Latido de la cola. Lo invoca una Scheduled Task de Coolify cada minuto:
  *
@@ -122,6 +131,10 @@ export async function POST(req: NextRequest) {
 
   await enqueueMeetingSummaries().catch((error) => {
     console.error("[cron] Error encolando resúmenes de reuniones:", error);
+  });
+
+  await enqueueJointAvailabilityChecks().catch((error) => {
+    console.error("[cron] Error encolando la revisión de reuniones conjuntas:", error);
   });
 
   if (isMarketingEnabled()) {

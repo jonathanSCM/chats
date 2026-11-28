@@ -110,6 +110,73 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="Datos de tu cuenta de Google (Google Ads)">
+          <p>
+            Solo si el administrador de tu organización conecta Google Ads, CRM ProShop accede con su autorización
+            (permiso <code>https://www.googleapis.com/auth/adwords</code>) para lo siguiente:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              <strong className="text-ink">Qué datos usamos:</strong> las cuentas publicitarias a las que tiene acceso el
+              correo conectado (identificador, nombre, moneda y zona horaria) y, de la cuenta elegida, el identificador y
+              nombre de cada campaña con su gasto, clics, impresiones y conversiones por día.
+            </li>
+            <li>
+              <strong className="text-ink">Para qué:</strong> mostrar a los administradores de tu organización cuánto gasta
+              cada campaña y cuánto cuesta cada cliente potencial y cada venta registrada en el CRM. Solo consultamos: no
+              creamos, modificamos ni pausamos campañas, anuncios ni presupuestos. No usamos estos datos para publicidad,
+              ni para entrenar modelos de inteligencia artificial, ni para ningún otro fin.
+            </li>
+            <li>
+              <strong className="text-ink">Dónde se guardan:</strong> la autorización se almacena cifrada en nuestros
+              servidores; las cifras de las campañas se guardan en tu organización dentro del CRM.
+            </li>
+            <li>
+              <strong className="text-ink">Con quién se comparten:</strong> no los vendemos ni los transferimos a terceros,
+              salvo a los proveedores de alojamiento necesarios para operar el servicio o cuando lo exija la ley.
+            </li>
+            <li>
+              <strong className="text-ink">Cómo desconectarte y borrarlos:</strong> con el botón «Desconectar» en
+              Organización &gt; Integraciones, que elimina la autorización guardada, o revocando el acceso en{" "}
+              <a
+                href="https://myaccount.google.com/permissions"
+                className="underline"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                myaccount.google.com/permissions
+              </a>
+              . Las cifras ya guardadas se conservan como historial de tu organización; puedes pedir que las eliminemos
+              escribiéndonos al correo de contacto.
+            </li>
+          </ul>
+          <p className="mt-2">
+            El uso y la transferencia a cualquier otra aplicación de la información que recibimos de las API de Google se
+            ajustarán a la{" "}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              className="underline"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Política de datos de usuario de los servicios de las API de Google
+            </a>
+            , incluidos los requisitos de uso limitado.
+          </p>
+        </Section>
+
+        <Section title="Datos recibidos desde las páginas web de nuestros clientes">
+          <p>
+            Una organización puede conectar sus propias páginas web al CRM. En ese caso recibimos y guardamos en esa
+            organización: los datos que la persona escribe en el formulario y autoriza tratar (nombre, empresa, actividad,
+            teléfono, correo y necesidad), los datos de la campaña con la que llegó (parámetros de la dirección, como la
+            campaña, la palabra clave y los identificadores de clic de Google o Meta), la página visitada, la página de
+            procedencia y su respuesta sobre las cookies publicitarias. Se usan para atender la consulta, unirla con la
+            conversación de WhatsApp y medir qué campañas generan clientes. La organización dueña de la página es la
+            responsable de informar a sus visitantes.
+          </p>
+        </Section>
+
         <Section title="Extensión de Chrome: asistente de reuniones de Google Meet">
           <p>
             La extensión «ProShop CRM — Asistente de reuniones de Meet» solo actúa cuando tú abres una reunión de Google Meet

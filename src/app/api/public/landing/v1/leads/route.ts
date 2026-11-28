@@ -50,9 +50,15 @@ export async function POST(request: Request) {
 
   const site = await prisma.landingSite.findUnique({
     where: { siteKey: parsed.data.siteKey },
-    select: { id: true, organizationId: true, active: true, allowedOrigins: true },
+    select: {
+      id: true,
+      organizationId: true,
+      active: true,
+      allowedOrigins: true,
+      organization: { select: { landingsEnabled: true } },
+    },
   });
-  if (!site?.active || !origin || !site.allowedOrigins.includes(origin.toLowerCase())) {
+  if (!site?.active || !site.organization.landingsEnabled || !origin || !site.allowedOrigins.includes(origin.toLowerCase())) {
     return reply(403, "Clave o dominio no autorizado.");
   }
 

@@ -195,7 +195,13 @@ describe("punto de recepción", () => {
         body: typeof payload === "string" ? payload : JSON.stringify(payload),
       }),
     );
-  const allow = () => m.db.landingSite.findUnique.mockResolvedValue({ ...site, active: true, allowedOrigins: ["https://landing.pe"] });
+  const found = (active: boolean, landingsEnabled: boolean) => ({
+    ...site,
+    active,
+    allowedOrigins: ["https://landing.pe"],
+    organization: { landingsEnabled },
+  });
+  const allow = () => m.db.landingSite.findUnique.mockResolvedValue(found(true, true));
 
   it("acepta desde un dominio autorizado y responde con CORS", async () => {
     allow();
@@ -205,13 +211,15 @@ describe("punto de recepción", () => {
     expect(m.db.landingVisit.upsert).toHaveBeenCalled();
   });
 
-  it("rechaza otro dominio, sin dominio, clave inexistente o pausada", async () => {
+  it("rechaza otro dominio, sin dominio, clave inexistente, pausada o función deshabilitada", async () => {
     allow();
     expect((await send(body, "https://otro.pe")).status).toBe(403);
     expect((await send(body, null)).status).toBe(403);
     m.db.landingSite.findUnique.mockResolvedValue(null);
     expect((await send(body)).status).toBe(403);
-    m.db.landingSite.findUnique.mockResolvedValue({ ...site, active: false, allowedOrigins: ["https://landing.pe"] });
+    m.db.landingSite.findUnique.mockResolvedValue(found(false, true));
+    expect((await send(body)).status).toBe(403);
+    m.db.landingSite.findUnique.mockResolvedValue(found(true, false));
     expect((await send(body)).status).toBe(403);
     expect(m.db.landingVisit.upsert).not.toHaveBeenCalled();
   });

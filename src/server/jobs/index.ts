@@ -10,6 +10,7 @@ import { handleCoexistenceHistorySync } from "./handlers/coexistence-history-syn
 import { handleFetchLinkPreview } from "./handlers/fetch-link-preview";
 import { handleMetaConversionEvent } from "./handlers/meta-conversion-event";
 import { handleMetaAdsSync } from "./handlers/meta-ads-sync";
+import { handleGoogleAdsSync } from "./handlers/google-ads-sync";
 import { handleMeetingSummary } from "./handlers/meeting-summary";
 import { handleJointBookingTimeout } from "./handlers/joint-booking-timeout";
 import { handleJointAvailabilityCheck } from "./handlers/joint-availability-check";
@@ -35,6 +36,7 @@ const handlers: Record<string, JobHandler> = {
   fetch_link_preview: handleFetchLinkPreview,
   meta_conversion_event: handleMetaConversionEvent,
   meta_ads_sync: handleMetaAdsSync,
+  google_ads_sync: handleGoogleAdsSync,
   meeting_summary: handleMeetingSummary,
   joint_booking_timeout: handleJointBookingTimeout,
   joint_availability_check: handleJointAvailabilityCheck,

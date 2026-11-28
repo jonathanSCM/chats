@@ -32,6 +32,8 @@ model Organization {
   // Jefe de Operaciones (API de integración, webhooks y tareas en la ficha): lo activa el
   // superadmin por organización. Apagado no borra nada: claves y webhook quedan guardados.
   jefeEnabled            Boolean                @default(false)
+  /// Landings y Google Ads: lo habilita el superadmin por organización.
+  landingsEnabled        Boolean                @default(false)
   // Plan del cliente (lo fija SOLO el superadmin en /admin): qué puede hacer esta organización.
   // null en un tope = sin límite. Todo apagado/vacío = comportamiento de siempre.
   canHaveSubOrgs         Boolean                @default(false) // puede crear suborganizaciones
@@ -162,6 +164,8 @@ model Organization {
 
   landingSites        LandingSite[]
   landingVisits       LandingVisit[]
+  googleAdsConnection GoogleAdsConnection?
+  googleAdsDays       GoogleAdsCampaignDay[]
   integrationKeys     IntegrationKey[]
   integrationWebhooks IntegrationWebhook[]
   idempotencyRecords  IdempotencyRecord[]
@@ -1513,3 +1517,45 @@ model LandingVisit {
   @@map("landing_visits")
 }
 
+// Cuenta de Google Ads que conectó la organización (solo lectura). Ver server/services/google-ads-connection.ts.
+model GoogleAdsConnection {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Cifrado (lib/crypto). null cuando Google retira la autorización.
+  refreshToken    String?   @db.Text
+  /// Cuentas a las que llega el correo conectado, para elegir.
+  accounts        Json?
+  customerId      String?
+  customerName    String?
+  loginCustomerId String?
+  currency        String?
+  timeZone        String?
+  connectedById   String?
+  needsReconnect  Boolean   @default(false)
+  lastSyncedAt    DateTime?
+  lastError       String?   @db.Text
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("google_ads_connections")
+}
+
+// Gasto por campaña y día, tal como lo informa Google Ads.
+model GoogleAdsCampaignDay {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerId     String
+  campaignId     String
+  campaignName   String
+  date           DateTime     @db.Date
+  cost           Decimal      @db.Decimal(18, 6)
+  clicks         Int
+  impressions    Int
+  conversions    Float
+
+  @@unique([organizationId, customerId, campaignId, date])
+  @@index([organizationId, customerId, date])
+  @@map("google_ads_campaign_days")
+}

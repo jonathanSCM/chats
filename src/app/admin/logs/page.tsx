@@ -2,7 +2,7 @@ import { prisma } from "@/server/db/client";
 import { Badge } from "@/components/ui/badge";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 
-const ADMIN_ENTITY_TYPES = ["Organization", "Membership", "WhatsAppConnection", "MetaAds", "PlatformSetting", "LandingSite"];
+const ADMIN_ENTITY_TYPES = ["Organization", "Membership", "WhatsAppConnection", "MetaAds", "PlatformSetting", "LandingSite", "GoogleAds"];
 
 const ACTION_LABEL: Record<string, string> = {
   org_created: "Organización creada",
@@ -16,10 +16,15 @@ const ACTION_LABEL: Record<string, string> = {
   meta_ads_connected: "Meta Ads conectado",
   meta_ads_account_selected: "Cuenta de Meta Ads elegida",
   meta_ads_disconnected: "Meta Ads desconectado",
+  google_ads_connected: "Google Ads conectado",
+  google_ads_account_selected: "Cuenta de Google Ads elegida",
+  google_ads_disconnected: "Google Ads desconectado",
+  landings_enabled: "Landings y Google Ads habilitado",
+  landings_disabled: "Landings y Google Ads deshabilitado",
   settings_updated: "Configuración de plataforma editada",
 };
 
-const DANGER_ACTIONS = new Set(["org_suspended", "member_removed", "whatsapp_disconnected", "meta_ads_disconnected"]);
+const DANGER_ACTIONS = new Set(["org_suspended", "member_removed", "whatsapp_disconnected", "meta_ads_disconnected", "google_ads_disconnected"]);
 
 function describe(before: unknown, after: unknown): string {
   const parts: string[] = [];

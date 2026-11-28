@@ -139,7 +139,7 @@ sendToCrm('whatsapp_click', {
 |---|---|
 | `202` | Recibido. Repetir el mismo `ref` y `type` no crea duplicados |
 | `400` | Datos incorrectos |
-| `403` | Clave o dominio no autorizado |
+| `403` | Clave o dominio no autorizado, o recepción desactivada |
 | `429` | Demasiados envíos |
 
 No muestres errores al visitante ni esperes la respuesta para abrir WhatsApp.

@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 import type { LandingReportRow } from "@/lib/landing-report";
+import type { GoogleAdsReport } from "@/lib/google-ads-report";
 
 const money = new Intl.NumberFormat("es", {
   style: "currency",
@@ -50,12 +51,71 @@ interface AnalyticsData {
   vendorComparison: VendorRow[] | null;
   campaignReport: CampaignRow[];
   landingReport: LandingReportRow[];
+  googleAdsReport: GoogleAdsReport | null;
 }
 
 function monthLabel(mes: string): string {
   if (mes === "sin_fecha") return "Sin fecha";
   const [y, m] = mes.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("es", { month: "short", year: "numeric" });
+}
+
+/** Gasto en la moneda de la cuenta publicitaria, que puede no ser la de las ventas. */
+function adsMoney(value: number, currency: string | null): string {
+  if (!currency) return value.toFixed(2);
+  return new Intl.NumberFormat("es", { style: "currency", currency }).format(value);
+}
+
+function GoogleAdsCard({ report }: { report: GoogleAdsReport }) {
+  const [y, m, d] = report.since.split("-");
+  const cost = (v: number | null) => (v === null ? "—" : adsMoney(v, report.currency));
+  return (
+    <Card>
+      <CardTitle className="mb-1 text-sm">Gasto de Google Ads por campaña</CardTitle>
+      <p className="mb-3 text-xs text-ink-faint">
+        Desde el {d}/{m}/{y}: gasto informado por Google Ads y leads recibidos en ese periodo. Gasto y costos en{" "}
+        {report.currency ?? "la moneda de la cuenta"}.
+        {report.withoutCampaign > 0 &&
+          ` ${report.withoutCampaign} lead(s) de Google Ads llegaron sin identificador de campaña: revisa el sufijo de URL.`}
+      </p>
+      {report.rows.length === 0 ? (
+        <p className="text-sm text-ink-faint">Todavía no hay gasto ni leads en este periodo.</p>
+      ) : (
+        <Table>
+          <Thead>
+            <tr>
+              <Th>Campaña</Th>
+              <Th>Gasto</Th>
+              <Th>Clics</Th>
+              <Th>Leads</Th>
+              <Th>Costo por lead</Th>
+              <Th>Cotizados</Th>
+              <Th>Ventas</Th>
+              <Th>Costo por venta</Th>
+              <Th>Valor ganado</Th>
+            </tr>
+          </Thead>
+          <tbody>
+            {report.rows.map((r) => (
+              <Tr key={r.campaignId}>
+                <Td className="max-w-xs truncate" title={r.campaign}>
+                  {r.campaign}
+                </Td>
+                <Td>{cost(r.cost)}</Td>
+                <Td>{r.clicks}</Td>
+                <Td>{r.leads}</Td>
+                <Td>{cost(r.costPerLead)}</Td>
+                <Td>{r.quoted}</Td>
+                <Td>{r.won}</Td>
+                <Td>{cost(r.costPerSale)}</Td>
+                <Td>{money.format(r.wonValue)}</Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </Card>
+  );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -266,6 +326,8 @@ export function AnalysisView({ isAdmin }: { isAdmin: boolean }) {
           </Table>
         </Card>
       )}
+
+      {data.googleAdsReport && <GoogleAdsCard report={data.googleAdsReport} />}
 
       {data.landingReport.length > 0 && (
         <Card>

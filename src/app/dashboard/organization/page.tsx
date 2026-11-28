@@ -48,6 +48,9 @@ import {
 import { formatSeatUsage } from "@/lib/org-limits";
 import { IntegrationApiPanel } from "./_components/integration-api-panel";
 import { LandingSitesPanel } from "./_components/landing-sites-panel";
+import { GoogleAdsPanel } from "./_components/google-ads-panel";
+import { formatCustomerId, isGoogleAdsConfigured } from "@/server/services/google-ads";
+import { parseAccounts } from "@/server/services/google-ads-connection";
 import { INTEGRATION_EVENT_TYPES } from "@/server/integrations/events";
 import { getT } from "@/lib/i18n/server";
 
@@ -76,9 +79,9 @@ function bookingDaysLabel(days: number[]): string {
 export default async function OrganizationSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ seccion?: string }>;
+  searchParams: Promise<{ seccion?: string; googleAds?: string }>;
 }) {
-  const { seccion } = await searchParams;
+  const { seccion, googleAds } = await searchParams;
 
   const session = await auth();
   const tr = await getT();
@@ -246,13 +249,19 @@ export default async function OrganizationSettingsPage({
 
   // Páginas externas que envían leads con su origen publicitario.
   const landingSites =
-    tab === "integraciones"
+    tab === "integraciones" && org.landingsEnabled
       ? await prisma.landingSite.findMany({
           where: { organizationId: session.user.organizationId },
           orderBy: { createdAt: "asc" },
           include: { _count: { select: { visits: true } } },
         })
       : [];
+
+  const adsConnection =
+    tab === "integraciones" && org.landingsEnabled
+      ? await prisma.googleAdsConnection.findUnique({ where: { organizationId: session.user.organizationId } })
+      : null;
+  const adsAccountLabel = (id: string, name: string) => `${name} (${formatCustomerId(id)})`;
 
   return (
     <div className="max-w-2xl animate-fade-up">
@@ -597,28 +606,52 @@ export default async function OrganizationSettingsPage({
             </SettingRow>
           )}
 
-          <SettingRow
-            title={tr("Landings y Google Ads")}
-            actionLabel={tr("Configurar")}
-            summary={
-              landingSites.length > 0
-                ? tr("{n} páginas conectadas", { n: landingSites.filter((s) => s.active).length })
-                : tr("Sin páginas conectadas")
-            }
-            description={tr("Recibe los leads de tus páginas con la campaña y la palabra clave que los trajo. Crea una clave por página y pásasela a quien la administra.")}
-          >
-            <LandingSitesPanel
-              sites={landingSites.map((s) => ({
-                id: s.id,
-                name: s.name,
-                siteKey: s.siteKey,
-                allowedOrigins: s.allowedOrigins,
-                active: s.active,
-                lastReceivedAt: s.lastReceivedAt?.toISOString() ?? null,
-                visits: s._count.visits,
-              }))}
-            />
-          </SettingRow>
+          {/* Solo si el superadmin habilitó Landings y Google Ads para esta organización. */}
+          {org.landingsEnabled && (
+            <SettingRow
+              title={tr("Landings y Google Ads")}
+              // De vuelta del consentimiento de Google, la ventana se abre sola para ver el resultado.
+              defaultOpen={Boolean(googleAds)}
+              actionLabel={tr("Configurar")}
+              summary={[
+                landingSites.length > 0
+                  ? tr("{n} páginas conectadas", { n: landingSites.filter((s) => s.active).length })
+                  : tr("Sin páginas conectadas"),
+                adsConnection?.refreshToken && adsConnection.customerId
+                  ? tr("Google Ads conectado")
+                  : tr("Google Ads sin conectar"),
+              ].join(" · ")}
+              description={tr("Recibe los leads de tus páginas con la campaña y la palabra clave que los trajo. Crea una clave por página y pásasela a quien la administra.")}
+            >
+              <div className="space-y-6">
+              <GoogleAdsPanel
+                result={googleAds ?? null}
+                state={{
+                  configured: isGoogleAdsConfigured(),
+                  connected: Boolean(adsConnection?.refreshToken),
+                  needsReconnect: Boolean(adsConnection?.needsReconnect),
+                  accounts: parseAccounts(adsConnection?.accounts).map((a) => ({ id: a.id, label: adsAccountLabel(a.id, a.name) })),
+                  selected: adsConnection?.customerId
+                    ? { id: adsConnection.customerId, label: adsAccountLabel(adsConnection.customerId, adsConnection.customerName ?? "") }
+                    : null,
+                  lastSyncedAt: adsConnection?.lastSyncedAt?.toISOString() ?? null,
+                  error: adsConnection?.lastError ?? null,
+                }}
+              />
+              <LandingSitesPanel
+                sites={landingSites.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  siteKey: s.siteKey,
+                  allowedOrigins: s.allowedOrigins,
+                  active: s.active,
+                  lastReceivedAt: s.lastReceivedAt?.toISOString() ?? null,
+                  visits: s._count.visits,
+                }))}
+              />
+              </div>
+            </SettingRow>
+          )}
 
           {/* Solo si el superadmin habilitó el Jefe de Operaciones para esta organización. */}
           {org.jefeEnabled && (

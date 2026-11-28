@@ -6,6 +6,7 @@ import { Badge, StatusDot } from "@/components/ui/badge";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 import { SuspendToggle } from "./_components/suspend-toggle";
 import { JefeToggle } from "./_components/jefe-toggle";
+import { LandingsToggle } from "./_components/landings-toggle";
 import { DisconnectWhatsAppButton } from "./_components/disconnect-whatsapp-button";
 import { PlanForm } from "./_components/plan-form";
 import { AiForm } from "./_components/ai-form";
@@ -199,6 +200,7 @@ export default async function AdminOrganizationDetailPage({
                   : `${connectedNumbers} conectado${connectedNumbers === 1 ? "" : "s"} de ${org.bots.length}`}
               </Fact>
               <Fact label="Jefe de Operaciones">{org.jefeEnabled ? "Habilitado" : "No habilitado"}</Fact>
+              <Fact label="Landings y Google Ads">{org.landingsEnabled ? "Habilitado" : "No habilitado"}</Fact>
               <Fact label="Suborganizaciones">{org.children.length === 0 ? "Ninguna" : String(org.children.length)}</Fact>
             </dl>
           </Card>
@@ -429,6 +431,24 @@ export default async function AdminOrganizationDetailPage({
             </p>
           </div>
           <JefeToggle orgId={org.id} enabled={org.jefeEnabled} />
+        </div>
+      </Card>
+
+      <Card className="mb-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="mb-1 flex items-center gap-2">
+              <CardTitle>Landings y Google Ads</CardTitle>
+              <Badge tone={org.landingsEnabled ? "accent" : "neutral"}>
+                {org.landingsEnabled ? "Habilitado" : "No habilitado"}
+              </Badge>
+            </div>
+            <p className="text-sm text-ink-muted">
+              Recibe los leads de las páginas del cliente con la campaña y la palabra clave que los trajo. Si está
+              deshabilitado la organización no ve la sección en Integraciones y no se aceptan envíos. No se borra nada.
+            </p>
+          </div>
+          <LandingsToggle orgId={org.id} enabled={org.landingsEnabled} />
         </div>
       </Card>
 

@@ -6,11 +6,13 @@ import { prisma } from "@/server/db/client";
 import { emitSettledMeetingTranscripts } from "@/server/integrations/domain-events";
 import { sweepLeadSla } from "@/server/services/lead-assignment";
 import { isMarketingEnabled } from "@/lib/features";
+import { isGoogleAdsConfigured } from "@/server/services/google-ads";
 
 // El gasto de HOY cambia durante el día: se refresca varias veces (cada ~5 h), no una.
 const META_ADS_SYNC_INTERVAL_HOURS = 5;
 const META_ADS_SYNC_BUCKET_HOURS = 6;
 const MEETING_SUMMARY_BATCH = 5;
+const GOOGLE_ADS_SYNC_HOURS = 6;
 const MEETING_SETTLE_MINUTES = 10;
 
 /**
@@ -76,6 +78,19 @@ async function syncMetaAdsIfDue(): Promise<void> {
   }
 }
 
+/** Gasto de Google Ads de cada organización con cuenta elegida: una vez por tramo de 6 horas (también si falló antes). */
+async function syncGoogleAdsIfDue(): Promise<void> {
+  const connections = await prisma.googleAdsConnection.findMany({
+    where: { refreshToken: { not: null }, customerId: { not: null }, organization: { landingsEnabled: true } },
+    select: { organizationId: true },
+  });
+  const day = new Date().toISOString().slice(0, 10);
+  const slot = Math.floor(new Date().getUTCHours() / GOOGLE_ADS_SYNC_HOURS);
+  for (const { organizationId } of connections) {
+    await enqueue({ type: "google_ads_sync", payload: { organizationId }, uniqueKey: `google-ads-sync-${organizationId}-${day}-${slot}` });
+  }
+}
+
 /** Una revisión por hora de cada número con reuniones conjuntas (se procesa en el siguiente tick). */
 async function enqueueJointAvailabilityChecks(): Promise<void> {
   const teams = await prisma.meetingTeam.findMany({ where: { enabled: true }, select: { botId: true } });
@@ -136,6 +151,12 @@ export async function POST(req: NextRequest) {
   await enqueueJointAvailabilityChecks().catch((error) => {
     console.error("[cron] Error encolando la revisión de reuniones conjuntas:", error);
   });
+
+  if (isGoogleAdsConfigured()) {
+    await syncGoogleAdsIfDue().catch((error) => {
+      console.error("[cron] Error encolando el sync de Google Ads:", error);
+    });
+  }
 
   if (isMarketingEnabled()) {
     await syncMetaAdsIfDue().catch((error) => {

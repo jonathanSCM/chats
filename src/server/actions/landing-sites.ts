@@ -10,11 +10,17 @@ import type { ActionState } from "@/server/actions/types";
 
 const PATH = "/dashboard/organization";
 const MAX_SITES = 20;
+const DENIED = "Solo un administrador puede gestionar las landings, y la organización debe tenerlas habilitadas.";
 
-/** Solo el Admin (OWNER) de la organización administra sus landings. */
+/** Solo el Admin (OWNER) de una organización con la función habilitada administra sus landings. */
 async function owner() {
   const session = await requireSession();
   if (session.user.role !== "OWNER" || !session.user.organizationId) return null;
+  const org = await prisma.organization.findUnique({
+    where: { id: session.user.organizationId },
+    select: { landingsEnabled: true },
+  });
+  if (!org?.landingsEnabled) return null;
   return { organizationId: session.user.organizationId, userId: session.user.id };
 }
 
@@ -34,7 +40,7 @@ function parseOrigins(raw: string): { origins: string[] } | { error: string } {
 /** Crea una landing, o cambia los dominios de una existente (campo `siteId`). */
 export async function saveLandingSiteAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const me = await owner();
-  if (!me) return { error: "Solo un administrador puede gestionar las landings." };
+  if (!me) return { error: DENIED };
   const siteId = String(formData.get("siteId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 2 || name.length > 80) return { error: "Ponle un nombre de 2 a 80 caracteres." };
@@ -64,7 +70,7 @@ export async function saveLandingSiteAction(_prev: ActionState, formData: FormDa
 /** Pausa o reactiva la recepción. No se borra: se conserva el origen de los leads que ya llegaron. */
 export async function setLandingSiteActiveAction(siteId: string, active: boolean): Promise<ActionState> {
   const me = await owner();
-  if (!me) return { error: "Solo un administrador puede gestionar las landings." };
+  if (!me) return { error: DENIED };
   const changed = await prisma.landingSite.updateMany({ where: { id: siteId, organizationId: me.organizationId }, data: { active } });
   if (changed.count === 0) return { error: "Landing no encontrada." };
   await audit({ entityType: "LandingSite", entityId: siteId, action: "update", userId: me.userId, organizationId: me.organizationId, after: { active } });

@@ -164,6 +164,33 @@ export async function toggleOrgJefeAction(orgId: string, enabled: boolean): Prom
 }
 
 /**
+ * Habilita o apaga Landings y Google Ads para una organización. Apagarlo no borra nada: las claves
+ * y los orígenes ya recibidos se conservan; solo deja de aceptar envíos y se oculta la configuración.
+ */
+export async function toggleOrgLandingsAction(orgId: string, enabled: boolean): Promise<ActionState> {
+  const session = await requireSuperadmin();
+
+  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { landingsEnabled: true } });
+  if (!org) return { error: "Organización no encontrada" };
+  if (org.landingsEnabled === enabled) return { error: null };
+
+  await prisma.organization.update({ where: { id: orgId }, data: { landingsEnabled: enabled } });
+  await audit({
+    entityType: "Organization",
+    entityId: orgId,
+    action: enabled ? "landings_enabled" : "landings_disabled",
+    userId: session.user.id,
+    organizationId: orgId,
+    before: { landingsEnabled: org.landingsEnabled },
+    after: { landingsEnabled: enabled },
+  });
+
+  revalidatePath(`/admin/organizations/${orgId}`);
+  revalidatePath("/dashboard/organization");
+  return { error: null };
+}
+
+/**
  * Borra solo la conexión de WhatsApp de un bot (token, phone_number_id,
  * waba_id) para poder volver a intentar Embedded Signup desde cero. No
  * toca la organización, el bot, sus conversaciones ni ningún otro dato.

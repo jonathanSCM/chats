@@ -44,6 +44,7 @@ export default async function RootPage() {
             <li>Seguimiento de clientes y oportunidades, con próximas acciones, alertas y reportes.</li>
             <li>Agenda de reuniones con enlace de Google Meet, grabación y resumen con IA.</li>
             <li>Un asistente de IA que califica a quienes escriben y sugiere cómo avanzar cada venta.</li>
+            <li>Origen de cada cliente potencial y gasto de Google Ads por campaña frente a los leads y ventas que trajo.</li>
           </ul>
         </section>
 
@@ -64,6 +65,20 @@ export default async function RootPage() {
               tu cuenta de Google
             </a>
             . Más detalle en la{" "}
+            <Link href="/privacy" className="text-accent underline">
+              política de privacidad
+            </Link>
+            .
+          </p>
+        </section>
+
+        <section>
+          <h2 className="mb-2 font-display text-lg font-semibold text-ink">Cómo usamos Google Ads</h2>
+          <p>
+            Si el administrador de una organización conecta su cuenta de Google Ads, {PRODUCT_NAME} consulta sus cuentas
+            publicitarias y las cifras diarias de cada campaña (nombre, gasto, clics, impresiones y conversiones) para
+            mostrar cuánto cuesta cada cliente potencial y cada venta. Solo lee esa información: no cambia campañas ni
+            presupuestos, no vende esos datos y la conexión se puede quitar en cualquier momento. Más detalle en la{" "}
             <Link href="/privacy" className="text-accent underline">
               política de privacidad
             </Link>

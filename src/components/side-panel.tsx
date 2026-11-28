@@ -1,7 +1,10 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+
+const noSubscribe = () => () => {};
 
 /**
  * Chrome compartido del panel lateral -- overlay + <aside> que entra desde
@@ -28,6 +31,9 @@ export function SidePanel({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  // En el servidor no hay `document`: un panel abierto desde el principio (defaultOpen) se pinta al llegar al navegador.
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if (!inBrowser) return null;
   // Se monta en el <body> por la misma razón que DetailPanel: un ancestro
   // con transform recortaría el panel al alto del contenido.
   return createPortal(

@@ -27,7 +27,7 @@ vi.mock("@/server/services/mailer", () => ({ sendMail: vi.fn() }));
 vi.mock("@/server/services/email-templates", () => ({ inviteEmail: vi.fn() }));
 vi.mock("@/server/services/organization-membership", () => ({ addMembership: vi.fn(), removeMembership: vi.fn() }));
 
-import { toggleOrgJefeAction } from "./admin";
+import { toggleOrgJefeAction, toggleOrgLandingsAction } from "./admin";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -78,5 +78,19 @@ describe("toggleOrgJefeAction", () => {
     m.orgFind.mockResolvedValue(null);
     expect(await toggleOrgJefeAction("nada", true)).toEqual({ error: "Organización no encontrada" });
     expect(m.orgUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("toggleOrgLandingsAction", () => {
+  it("solo el superadmin puede cambiarlo", async () => {
+    m.session.mockResolvedValueOnce({ user: { id: "u1", role: "OWNER", organizationId: "org1" } });
+    await expect(toggleOrgLandingsAction("org1", true)).rejects.toThrow(/superadmin/i);
+    expect(m.orgUpdate).not.toHaveBeenCalled();
+  });
+
+  it("habilita la función y lo deja en la auditoría", async () => {
+    m.orgFind.mockResolvedValueOnce({ landingsEnabled: false });
+    expect(await toggleOrgLandingsAction("org1", true)).toEqual({ error: null });
+    expect(m.orgUpdate).toHaveBeenCalledWith({ where: { id: "org1" }, data: { landingsEnabled: true } });
   });
 });

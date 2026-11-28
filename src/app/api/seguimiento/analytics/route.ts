@@ -4,6 +4,7 @@ import { prisma } from "@/server/db/client";
 import { getOrgStages, openStages, wonStage, type PipelineStage } from "@/server/services/pipeline";
 import { getOrgMemberUserIds } from "@/server/services/organization-membership";
 import { buildLandingReport, LANDING_VISIT_SELECT } from "@/lib/landing-report";
+import { buildGoogleAdsReport, reportStart } from "@/lib/google-ads-report";
 
 /**
  * Analítica agregada de toda la cartera de la organización: valor del
@@ -289,16 +290,42 @@ export async function GET() {
             stage: { select: { role: true, requiresProposalFields: true } },
           },
         });
-  const landingReport = buildLandingReport(
-    landingVisits,
-    landingOpportunities.map((o) => ({
-      contactId: o.contactId,
-      quoted: Boolean(o.proposalSentAt) || o.stage.requiresProposalFields,
-      // Si se sacó de "Ganado", deja de contar como venta.
-      won: o.stage.role === "WON",
-      value: o.estimatedValue ? Number(o.estimatedValue) : 0,
-    })),
-  );
+  const landingResults = landingOpportunities.map((o) => ({
+    contactId: o.contactId,
+    quoted: Boolean(o.proposalSentAt) || o.stage.requiresProposalFields,
+    // Si se sacó de "Ganado", deja de contar como venta.
+    won: o.stage.role === "WON",
+    value: o.estimatedValue ? Number(o.estimatedValue) : 0,
+  }));
+  const landingReport = buildLandingReport(landingVisits, landingResults);
+
+  // ── Gasto de Google Ads frente a esos resultados (solo admin) ───────
+  const ads = isAdmin
+    ? await prisma.googleAdsConnection.findUnique({
+        where: { organizationId },
+        select: { customerId: true, currency: true, organization: { select: { landingsEnabled: true } } },
+      })
+    : null;
+  let googleAdsReport = null;
+  if (ads?.customerId && ads.organization.landingsEnabled) {
+    const firstVisit = await prisma.landingVisit.findFirst({
+      where: { organizationId },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    });
+    const since = reportStart(firstVisit?.createdAt ?? null, new Date());
+    const spend = await prisma.googleAdsCampaignDay.findMany({
+      where: { organizationId, customerId: ads.customerId, date: { gte: new Date(since) } },
+      select: { campaignId: true, campaignName: true, date: true, cost: true, clicks: true, impressions: true },
+    });
+    googleAdsReport = buildGoogleAdsReport(
+      spend.map((s) => ({ ...s, cost: Number(s.cost) })),
+      landingVisits,
+      landingResults,
+      since,
+      ads.currency,
+    );
+  }
 
   return NextResponse.json({
     valorEnJuego,
@@ -323,5 +350,6 @@ export async function GET() {
     vendorComparison,
     campaignReport,
     landingReport,
+    googleAdsReport,
   });
 }

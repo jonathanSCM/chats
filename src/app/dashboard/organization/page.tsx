@@ -47,6 +47,7 @@ import {
 } from "@/server/services/suborganizations";
 import { formatSeatUsage } from "@/lib/org-limits";
 import { IntegrationApiPanel } from "./_components/integration-api-panel";
+import { LandingSitesPanel } from "./_components/landing-sites-panel";
 import { INTEGRATION_EVENT_TYPES } from "@/server/integrations/events";
 import { getT } from "@/lib/i18n/server";
 
@@ -242,6 +243,16 @@ export default async function OrganizationSettingsPage({
           prisma.integrationWebhook.findFirst({ where: { organizationId: session.user.organizationId } }),
         ])
       : [[], null];
+
+  // Páginas externas que envían leads con su origen publicitario.
+  const landingSites =
+    tab === "integraciones"
+      ? await prisma.landingSite.findMany({
+          where: { organizationId: session.user.organizationId },
+          orderBy: { createdAt: "asc" },
+          include: { _count: { select: { visits: true } } },
+        })
+      : [];
 
   return (
     <div className="max-w-2xl animate-fade-up">
@@ -585,6 +596,29 @@ export default async function OrganizationSettingsPage({
               />
             </SettingRow>
           )}
+
+          <SettingRow
+            title={tr("Landings y Google Ads")}
+            actionLabel={tr("Configurar")}
+            summary={
+              landingSites.length > 0
+                ? tr("{n} páginas conectadas", { n: landingSites.filter((s) => s.active).length })
+                : tr("Sin páginas conectadas")
+            }
+            description={tr("Recibe los leads de tus páginas con la campaña y la palabra clave que los trajo. Crea una clave por página y pásasela a quien la administra.")}
+          >
+            <LandingSitesPanel
+              sites={landingSites.map((s) => ({
+                id: s.id,
+                name: s.name,
+                siteKey: s.siteKey,
+                allowedOrigins: s.allowedOrigins,
+                active: s.active,
+                lastReceivedAt: s.lastReceivedAt?.toISOString() ?? null,
+                visits: s._count.visits,
+              }))}
+            />
+          </SettingRow>
 
           {/* Solo si el superadmin habilitó el Jefe de Operaciones para esta organización. */}
           {org.jefeEnabled && (

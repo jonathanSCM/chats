@@ -2,7 +2,7 @@ import { prisma } from "@/server/db/client";
 import { Badge } from "@/components/ui/badge";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 
-const ADMIN_ENTITY_TYPES = ["Organization", "Membership", "WhatsAppConnection", "MetaAds", "PlatformSetting"];
+const ADMIN_ENTITY_TYPES = ["Organization", "Membership", "WhatsAppConnection", "MetaAds", "PlatformSetting", "LandingSite"];
 
 const ACTION_LABEL: Record<string, string> = {
   org_created: "Organización creada",

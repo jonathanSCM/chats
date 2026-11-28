@@ -4,6 +4,7 @@ import { prisma } from "@/server/db/client";
 import { hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
 import { getOrgServices } from "@/server/services/services-catalog";
 import { getOrgMemberUserIds } from "@/server/services/organization-membership";
+import { LANDING_VISIT_SELECT, landingOrigin } from "@/lib/landing-report";
 
 const CONVERSATION_STATUS_LABEL: Record<string, string> = {
   OPEN: "Reabierta",
@@ -31,6 +32,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       contact: {
         include: {
           company: { select: { id: true, name: true } },
+          landingVisits: { select: LANDING_VISIT_SELECT, orderBy: { createdAt: "asc" } },
           opportunities: {
             select: {
               id: true,
@@ -186,6 +188,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           city: conversation.contact.city,
           jobTitle: conversation.contact.jobTitle,
           company: conversation.contact.company,
+          origin: landingOrigin(conversation.contact.landingVisits),
           opportunities: conversation.contact.opportunities.map((o) => ({
             id: o.id,
             title: o.title,

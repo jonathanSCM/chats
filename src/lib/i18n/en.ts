@@ -342,4 +342,18 @@ export const en: Record<string, string> = {
   "No se pudieron calcular los horarios.": "The time slots could not be calculated.",
   "Activa y guarda las reuniones conjuntas de este número para ver los horarios.": "Enable and save joint meetings for this number to see the time slots.",
   "No se tuvo en cuenta el calendario «{calendar}» de {name}: Google no permite consultarlo.": "{name}'s calendar «{calendar}» was not taken into account: Google does not allow checking it.",
+  // Landings y origen de los leads
+  "Agregar una página": "Add a page",
+  "En pausa": "Paused",
+  "Pausar": "Pause",
+  "Reactivar": "Resume",
+  "Copiar clave": "Copy key",
+  "{n} visitas recibidas · última: {date}": "{n} visits received · last: {date}",
+  "Todavía no se recibió nada de esta página.": "Nothing has been received from this page yet.",
+  "Dominios desde los que envía (uno o varios)": "Domains it sends from (one or more)",
+  "Crear clave": "Create key",
+  "Landings y Google Ads": "Landing pages and Google Ads",
+  "{n} páginas conectadas": "{n} connected pages",
+  "Sin páginas conectadas": "No connected pages",
+  "Recibe los leads de tus páginas con la campaña y la palabra clave que los trajo. Crea una clave por página y pásasela a quien la administra.": "Receive your pages' leads with the campaign and keyword that brought them. Create one key per page and give it to whoever manages it.",
 };

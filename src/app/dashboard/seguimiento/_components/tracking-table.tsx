@@ -78,6 +78,8 @@ import { BOT_STATUS_CONFIG } from "@/lib/meeting-bot-status";
 import { KanbanBoard } from "./kanban-board";
 import { AnalysisView } from "./analysis-view";
 import { ContactCardForm, type ContactCard } from "./contact-card-form";
+import { LandingOriginCard } from "@/components/landing-origin-card";
+import type { LandingOrigin } from "@/lib/landing-report";
 import { deriveAlerts, urgencyRank, type DerivedAlert } from "@/lib/opportunity-alerts";
 
 
@@ -88,6 +90,7 @@ export interface Row {
   phone: string;
   city: string;
   leadSource: string;
+  origin: LandingOrigin | null;
   contact: ContactCard;
   service: string;
   need: string;
@@ -1691,6 +1694,8 @@ function DetailPanel({
         {editingContact && <ContactCardForm key={row.contact.id} contact={row.contact} onClose={() => setEditingContact(false)} />}
 
         <div className="space-y-4">
+          {row.origin && <LandingOriginCard origin={row.origin} />}
+
           {!editable && (
             <p className="rounded-md border border-border bg-surface-2/60 px-3 py-2 text-xs text-ink-faint">
               Este cliente está asignado a otro vendedor — puedes verlo, pero no editarlo.

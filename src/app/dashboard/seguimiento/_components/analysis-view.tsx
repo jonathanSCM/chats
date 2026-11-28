@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
+import type { LandingReportRow } from "@/lib/landing-report";
 
 const money = new Intl.NumberFormat("es", {
   style: "currency",
@@ -48,6 +49,7 @@ interface AnalyticsData {
   historyStartsAt: string | null;
   vendorComparison: VendorRow[] | null;
   campaignReport: CampaignRow[];
+  landingReport: LandingReportRow[];
 }
 
 function monthLabel(mes: string): string {
@@ -258,6 +260,46 @@ export function AnalysisView({ isAdmin }: { isAdmin: boolean }) {
                   <Td className="">{c.won}</Td>
                   <Td className="">{c.leads > 0 ? `${Math.round((c.won / c.leads) * 100)}%` : "—"}</Td>
                   <Td className="">{money.format(c.wonValue)}</Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+
+      {data.landingReport.length > 0 && (
+        <Card>
+          <CardTitle className="mb-1 text-sm">Landings y Google Ads</CardTitle>
+          <p className="mb-3 text-xs text-ink-faint">
+            Clientes que llenaron el formulario de una página o escribieron desde ella. Cada uno cuenta una sola vez, en
+            la primera visita que vino de un anuncio.
+          </p>
+          <Table>
+            <Thead>
+              <tr>
+                <Th>Origen</Th>
+                <Th>Campaña</Th>
+                <Th>Palabra clave</Th>
+                <Th>Leads</Th>
+                <Th>Cotizados</Th>
+                <Th>Ventas</Th>
+                <Th>Valor ganado</Th>
+              </tr>
+            </Thead>
+            <tbody>
+              {data.landingReport.map((r) => (
+                <Tr key={JSON.stringify([r.platform, r.campaign, r.keyword])}>
+                  <Td>{r.platform}</Td>
+                  <Td className="max-w-xs truncate" title={r.campaign}>
+                    {r.campaign}
+                  </Td>
+                  <Td className="max-w-xs truncate" title={r.keyword}>
+                    {r.keyword || "—"}
+                  </Td>
+                  <Td>{r.leads}</Td>
+                  <Td>{r.quoted}</Td>
+                  <Td>{r.won}</Td>
+                  <Td>{money.format(r.wonValue)}</Td>
                 </Tr>
               ))}
             </tbody>

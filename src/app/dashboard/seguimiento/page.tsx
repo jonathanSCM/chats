@@ -8,6 +8,7 @@ import { getOrgMemberUserIds } from "@/server/services/organization-membership";
 import { getAiSpendToday } from "@/server/actions/crm";
 import { hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
 import { TrackingTable } from "./_components/tracking-table";
+import { LANDING_VISIT_SELECT, landingOrigin } from "@/lib/landing-report";
 
 export default async function SeguimientoPage({
   searchParams,
@@ -78,6 +79,7 @@ export default async function SeguimientoPage({
             country: true,
             source: true,
             company: { select: { name: true } },
+            landingVisits: { select: LANDING_VISIT_SELECT, orderBy: { createdAt: "asc" } },
             _count: { select: { conversations: true } },
           },
         },
@@ -158,6 +160,7 @@ export default async function SeguimientoPage({
     phone: o.contact.phone,
     city: o.contact.city ?? "",
     leadSource: o.contact.source ?? "",
+    origin: landingOrigin(o.contact.landingVisits),
     contact: {
       id: o.contact.id,
       fullName: o.contact.fullName ?? "",

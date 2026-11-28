@@ -2,6 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { emitMessageCreated } from "@/server/integrations/domain-events";
 import { autoAssignLead } from "@/server/services/lead-assignment";
 import { trackLeadFromMessage } from "@/server/services/lead-tracking";
+import { linkLandingVisit } from "@/server/services/landing-leads";
 import { prisma } from "@/server/db/client";
 import type {
   ParsedInboundMessage,
@@ -190,6 +191,10 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
       preview,
     }).catch((error) => console.error("[conversation] Error notificando por push:", error));
   }
+
+  // Origen publicitario: une el mensaje con su visita a una landing (código Ref o teléfono del formulario). Va antes
+  // del seguimiento automático para que no duplique la tarjeta que creó el formulario. Nunca lanza.
+  await linkLandingVisit(conversationId, inbound.text);
 
   // Seguimiento automático (opcional por organización): el chat nuevo recibe su tarjeta en Seguimiento y la IA la
   // analiza sola unos minutos después del último mensaje. Nunca lanza.

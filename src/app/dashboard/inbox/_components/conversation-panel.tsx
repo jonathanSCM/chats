@@ -45,6 +45,8 @@ import { createMeetingFromConversationAction } from "@/server/actions/inbox-meet
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { vendorColor } from "@/lib/vendor-color";
+import { LandingOriginCard } from "@/components/landing-origin-card";
+import type { LandingOrigin } from "@/lib/landing-report";
 import { scheduledAtToUtcHidden, utcIsoToLocalInputValue } from "@/lib/datetime-local";
 
 interface PanelData {
@@ -62,6 +64,7 @@ interface PanelData {
     city: string | null;
     jobTitle: string | null;
     company: { id: string; name: string } | null;
+    origin: LandingOrigin | null;
     opportunities: {
       id: string;
       title: string;
@@ -306,6 +309,8 @@ export function ConversationPanel({
             </button>
           </div>
         )}
+
+        {data.contact?.origin && <LandingOriginCard origin={data.contact.origin} />}
 
         {/* Etiquetas */}
         <div className="space-y-2 border-t border-border pt-4">

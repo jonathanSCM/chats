@@ -3,6 +3,7 @@ import { auth } from "@/server/auth";
 import { prisma } from "@/server/db/client";
 import { getOrgStages, openStages, wonStage, type PipelineStage } from "@/server/services/pipeline";
 import { getOrgMemberUserIds } from "@/server/services/organization-membership";
+import { buildLandingReport, LANDING_VISIT_SELECT } from "@/lib/landing-report";
 
 /**
  * Analítica agregada de toda la cartera de la organización: valor del
@@ -270,6 +271,35 @@ export async function GET() {
     .map(([campaign, v]) => ({ campaign, ...v }))
     .sort((a, b) => b.leads - a.leads);
 
+  // ── Reporte de landings / Google Ads: leads, cotizaciones y ventas por campaña y palabra clave ──
+  const landingVisits = await prisma.landingVisit.findMany({
+    where: { organizationId, contactId: { not: null } },
+    select: LANDING_VISIT_SELECT,
+  });
+  const landingOpportunities =
+    landingVisits.length === 0
+      ? []
+      : await prisma.opportunity.findMany({
+          where: { organizationId, contactId: { in: [...new Set(landingVisits.map((v) => v.contactId!))] } },
+          select: {
+            contactId: true,
+            estimatedValue: true,
+            proposalSentAt: true,
+            wonAt: true,
+            stage: { select: { role: true, requiresProposalFields: true } },
+          },
+        });
+  const landingReport = buildLandingReport(
+    landingVisits,
+    landingOpportunities.map((o) => ({
+      contactId: o.contactId,
+      quoted: Boolean(o.proposalSentAt) || o.stage.requiresProposalFields,
+      // Si se sacó de "Ganado", deja de contar como venta.
+      won: o.stage.role === "WON",
+      value: o.estimatedValue ? Number(o.estimatedValue) : 0,
+    })),
+  );
+
   return NextResponse.json({
     valorEnJuego,
     forecast,
@@ -292,5 +322,6 @@ export async function GET() {
     historyStartsAt,
     vendorComparison,
     campaignReport,
+    landingReport,
   });
 }

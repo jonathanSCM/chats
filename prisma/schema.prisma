@@ -105,7 +105,7 @@ model Organization {
   timezone               String                 @default("America/La_Paz")
   bookingDays            Int[]                  @default([1, 2, 3, 4, 5]) // 0=domingo ... 6=sábado
   bookingStartHour       Int                    @default(9)
-  bookingEndHour         Int                    @default(18)
+  bookingEndHour         Int                    @default(19)
   bookingDurationMinutes Int                    @default(30)
   bookingLeadHours       Int                    @default(4) // anticipación mínima antes de poder ofrecer un horario
   // Asignación automática de leads (F14): apagada por defecto. Reparte por turnos entre los
@@ -160,6 +160,8 @@ model Organization {
   services               Service[]
   memberships            OrganizationMembership[]
 
+  landingSites        LandingSite[]
+  landingVisits       LandingVisit[]
   integrationKeys     IntegrationKey[]
   integrationWebhooks IntegrationWebhook[]
   idempotencyRecords  IdempotencyRecord[]
@@ -548,6 +550,8 @@ model Conversation {
   reads                  ConversationRead[]
   metaAttributionTouches MetaAttributionTouch[]
 
+  landingVisits LandingVisit[]
+
   @@index([botId])
   @@index([customerPhone])
   @@index([assignedToId])
@@ -882,6 +886,7 @@ model Contact {
   opportunities          Opportunity[]
   activities             Activity[]
   metaAttributionTouches MetaAttributionTouch[]
+  landingVisits          LandingVisit[]
 
   // El teléfono identifica al contacto dentro de la organización: es la
   // llave con la que llega WhatsApp y evita duplicados (manual §14).
@@ -1428,3 +1433,83 @@ model OrganizationBrandLogo {
 
   @@map("organization_brand_logos")
 }
+
+// ─── Landings (origen de los leads, Google Ads) ─────────────────
+
+// Página externa autorizada a enviar leads a una organización. La clave es pública (va en el código de la página):
+// solo sirve para enviar, y únicamente desde los dominios autorizados.
+model LandingSite {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  siteKey        String       @unique
+  allowedOrigins String[]
+  active         Boolean      @default(true)
+  lastReceivedAt DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  visits LandingVisit[]
+
+  @@index([organizationId])
+  @@map("landing_sites")
+}
+
+// Visita que envió el formulario o pulsó WhatsApp. `ref` es el código que viaja en el mensaje de WhatsApp y permite
+// unirla con la conversación. Ver server/services/landing-leads.ts.
+model LandingVisit {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  siteId         String
+  site           LandingSite  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  ref            String
+  landing        String?
+  formAt         DateTime?
+  clickAt        DateTime?
+
+  gclid       String?
+  gbraid      String?
+  wbraid      String?
+  fbclid      String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmContent  String?
+  utmTerm     String? // palabra clave
+  campaignId  String?
+  adgroupId   String?
+  matchType   String?
+  landingUrl  String? @db.Text
+  referrer    String? @db.Text
+
+  name     String?
+  company  String?
+  activity String?
+  phone    String? // solo dígitos, como Conversation.customerPhone
+  email    String?
+  need     String? @db.Text
+
+  dataConsent Boolean @default(false)
+  adsConsent  String? // "granted" | "denied"
+
+  contactId      String?
+  contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  createdContact Boolean       @default(false) // el contacto lo creó este envío
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  matchedAt      DateTime?
+  matchedBy      String? // "ref" | "phone"
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, ref])
+  @@index([organizationId, phone])
+  @@index([organizationId, createdAt])
+  @@index([contactId])
+  @@index([conversationId])
+  @@map("landing_visits")
+}
+

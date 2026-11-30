@@ -634,6 +634,15 @@ export default async function OrganizationSettingsPage({
                   selected: adsConnection?.customerId
                     ? { id: adsConnection.customerId, label: adsAccountLabel(adsConnection.customerId, adsConnection.customerName ?? "") }
                     : null,
+                  currency: adsConnection?.currency ?? null,
+                  usdRate: adsConnection?.usdRate?.toString() ?? null,
+                  autoRate: adsConnection?.autoRate
+                    ? {
+                        rate: adsConnection.autoRate.toString(),
+                        source: adsConnection.autoRateSource ?? "",
+                        at: adsConnection.autoRateAt?.toISOString() ?? null,
+                      }
+                    : null,
                   lastSyncedAt: adsConnection?.lastSyncedAt?.toISOString() ?? null,
                   error: adsConnection?.lastError ?? null,
                 }}

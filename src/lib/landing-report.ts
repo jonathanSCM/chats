@@ -77,6 +77,8 @@ export interface ReportOpportunity {
   quoted: boolean;
   won: boolean;
   value: number;
+  /** Cuándo se ganó o perdió. */
+  closedAt?: Date | null;
 }
 
 /**
@@ -97,7 +99,8 @@ export function buildLandingReport(visits: LandingVisitRow[], opportunities: Rep
     const keyword = visit.utmTerm ?? "";
     const key = JSON.stringify([platform, campaign, keyword]);
     const row = rows.get(key) ?? { platform, campaign, keyword, leads: 0, quoted: 0, won: 0, wonValue: 0 };
-    const own = opportunities.filter((o) => o.contactId === contactId);
+    // Lo cerrado antes de esa visita no lo trajo el anuncio.
+    const own = opportunities.filter((o) => o.contactId === contactId && !(o.closedAt && o.closedAt < visit.createdAt));
     row.leads += 1;
     // Una venta pasó por cotización aunque no se haya marcado la propuesta.
     if (own.some((o) => o.quoted || o.won)) row.quoted += 1;

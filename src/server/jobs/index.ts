@@ -11,6 +11,7 @@ import { handleFetchLinkPreview } from "./handlers/fetch-link-preview";
 import { handleMetaConversionEvent } from "./handlers/meta-conversion-event";
 import { handleMetaAdsSync } from "./handlers/meta-ads-sync";
 import { handleGoogleAdsSync } from "./handlers/google-ads-sync";
+import { handleExchangeRateSync } from "./handlers/exchange-rate-sync";
 import { handleMeetingSummary } from "./handlers/meeting-summary";
 import { handleJointBookingTimeout } from "./handlers/joint-booking-timeout";
 import { handleJointAvailabilityCheck } from "./handlers/joint-availability-check";
@@ -37,6 +38,7 @@ const handlers: Record<string, JobHandler> = {
   meta_conversion_event: handleMetaConversionEvent,
   meta_ads_sync: handleMetaAdsSync,
   google_ads_sync: handleGoogleAdsSync,
+  exchange_rate_sync: handleExchangeRateSync,
   meeting_summary: handleMeetingSummary,
   joint_booking_timeout: handleJointBookingTimeout,
   joint_availability_check: handleJointAvailabilityCheck,

@@ -201,16 +201,27 @@ interface CampaignRow {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+function dateRange(since: string, until: string): string {
+  if (!ISO_DATE.test(since) || !ISO_DATE.test(until)) throw new GoogleAdsError("Rango de fechas inválido.");
+  return `segments.date >= '${since}' AND segments.date <= '${until}'`;
+}
+
+const figures = (m: CampaignRow["metrics"]) => ({
+  cost: Number(m?.costMicros ?? 0) / 1_000_000,
+  clicks: Number(m?.clicks ?? 0),
+  impressions: Number(m?.impressions ?? 0),
+  conversions: Number(m?.conversions ?? 0),
+});
+
 export async function fetchCampaignDays(
   accessToken: string,
   account: { customerId: string; loginCustomerId: string },
   since: string,
   until: string,
 ): Promise<CampaignDay[]> {
-  if (!ISO_DATE.test(since) || !ISO_DATE.test(until)) throw new GoogleAdsError("Rango de fechas inválido.");
   const rows = await search<CampaignRow>(
     account.customerId,
-    `SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date >= '${since}' AND segments.date <= '${until}'`,
+    `SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE ${dateRange(since, until)}`,
     accessToken,
     account.loginCustomerId,
   );
@@ -221,10 +232,55 @@ export async function fetchCampaignDays(
         campaignId: r.campaign.id,
         campaignName: r.campaign.name ?? r.campaign.id,
         date: r.segments.date,
-        cost: Number(r.metrics?.costMicros ?? 0) / 1_000_000,
-        clicks: Number(r.metrics?.clicks ?? 0),
-        impressions: Number(r.metrics?.impressions ?? 0),
-        conversions: Number(r.metrics?.conversions ?? 0),
+        ...figures(r.metrics),
+      },
+    ];
+  });
+}
+
+export interface KeywordDay {
+  campaignId: string;
+  adGroupId: string;
+  criterionId: string;
+  keyword: string;
+  matchType: string | null;
+  date: string;
+  cost: number;
+  clicks: number;
+  impressions: number;
+  conversions: number;
+}
+
+type KeywordRow = Pick<CampaignRow, "campaign" | "metrics" | "segments"> & {
+  adGroup?: { id?: string };
+  adGroupCriterion?: { criterionId?: string; keyword?: { text?: string; matchType?: string } };
+};
+
+/** Cifras por palabra clave y día (solo las que se mostraron). Las campañas de máximo rendimiento no tienen. */
+export async function fetchKeywordDays(
+  accessToken: string,
+  account: { customerId: string; loginCustomerId: string },
+  since: string,
+  until: string,
+): Promise<KeywordDay[]> {
+  const rows = await search<KeywordRow>(
+    account.customerId,
+    `SELECT campaign.id, ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM keyword_view WHERE ${dateRange(since, until)} AND metrics.impressions > 0`,
+    accessToken,
+    account.loginCustomerId,
+  );
+  return rows.flatMap((r) => {
+    const criterion = r.adGroupCriterion;
+    if (!r.campaign?.id || !r.adGroup?.id || !criterion?.criterionId || !criterion.keyword?.text || !r.segments?.date) return [];
+    return [
+      {
+        campaignId: r.campaign.id,
+        adGroupId: r.adGroup.id,
+        criterionId: criterion.criterionId,
+        keyword: criterion.keyword.text,
+        matchType: criterion.keyword.matchType ?? null,
+        date: r.segments.date,
+        ...figures(r.metrics),
       },
     ];
   });

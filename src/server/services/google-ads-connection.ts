@@ -2,11 +2,15 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/server/db/client";
 import {
   fetchCampaignDays,
+  fetchKeywordDays,
   GoogleAdsError,
   googleAdsAccessToken,
   listGoogleAdsAccounts,
   type GoogleAdsAccount,
 } from "@/server/services/google-ads";
+import { dateInZone } from "@/lib/google-ads-report";
+
+export { dateInZone };
 
 /** La primera vez se trae este histórico; después se repasan los últimos días (Google ajusta cifras recientes). */
 const FIRST_SYNC_DAYS = 90;
@@ -19,15 +23,6 @@ export type SyncResult =
   | { status: "revoked" }
   | { status: "error"; message: string };
 
-/** Fecha YYYY-MM-DD en la zona horaria de la cuenta publicitaria. */
-export function dateInZone(date: Date, timeZone: string | null): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone ?? "UTC" }).format(date);
-  } catch {
-    return date.toISOString().slice(0, 10);
-  }
-}
-
 const accountData = (a: GoogleAdsAccount | null) => ({
   customerId: a?.id ?? null,
   customerName: a?.name ?? null,
@@ -35,6 +30,9 @@ const accountData = (a: GoogleAdsAccount | null) => ({
   currency: a?.currency ?? null,
   timeZone: a?.timeZone ?? null,
 });
+
+/** Los tipos de cambio eran para la moneda anterior. */
+const NO_RATES = { usdRate: null, autoRate: null, autoRateSource: null, autoRateAt: null };
 
 export function parseAccounts(value: unknown): GoogleAdsAccount[] {
   return Array.isArray(value) ? (value as GoogleAdsAccount[]).filter((a) => typeof a?.id === "string") : [];
@@ -56,7 +54,9 @@ export async function refreshGoogleAdsAccounts(organizationId: string): Promise<
       data: {
         accounts: accounts.map((a) => ({ ...a })),
         ...accountData(chosen),
-        ...(chosen?.id === connection.customerId ? {} : { lastSyncedAt: null }),
+        ...(chosen?.id === connection.customerId ? {} : { lastSyncedAt: null, keywordsSyncedAt: null }),
+        // El tipo de cambio era para la moneda anterior.
+        ...(chosen && connection.currency && chosen.currency !== connection.currency ? NO_RATES : {}),
         lastError: error,
       },
     });
@@ -78,12 +78,21 @@ export async function saveGoogleAdsAuthorization(organizationId: string, userId:
 }
 
 export async function selectGoogleAdsAccount(organizationId: string, customerId: string): Promise<boolean> {
-  const connection = await prisma.googleAdsConnection.findUnique({ where: { organizationId }, select: { accounts: true } });
+  const connection = await prisma.googleAdsConnection.findUnique({
+    where: { organizationId },
+    select: { accounts: true, currency: true },
+  });
   const account = parseAccounts(connection?.accounts).find((a) => a.id === customerId);
   if (!account) return false;
   await prisma.googleAdsConnection.update({
     where: { organizationId },
-    data: { ...accountData(account), lastSyncedAt: null, lastError: null },
+    data: {
+      ...accountData(account),
+      ...(account.currency !== connection?.currency ? NO_RATES : {}),
+      lastSyncedAt: null,
+      keywordsSyncedAt: null,
+      lastError: null,
+    },
   });
   return true;
 }
@@ -99,7 +108,7 @@ async function recordFailure(organizationId: string, error: unknown): Promise<st
   return message;
 }
 
-/** Trae gasto, clics e impresiones por campaña y día. Reemplaza el tramo consultado. */
+/** Trae gasto, clics e impresiones por campaña y día, y por palabra clave. Reemplaza el tramo consultado. */
 export async function syncGoogleAds(organizationId: string, now: Date = new Date()): Promise<SyncResult> {
   const connection = await prisma.googleAdsConnection.findUnique({
     where: { organizationId },
@@ -108,24 +117,32 @@ export async function syncGoogleAds(organizationId: string, now: Date = new Date
   const { refreshToken, customerId, loginCustomerId } = connection ?? {};
   if (!connection?.organization.landingsEnabled || !refreshToken || !customerId || !loginCustomerId) return { status: "skipped" };
 
-  const days = connection.lastSyncedAt ? RESYNC_DAYS : FIRST_SYNC_DAYS;
-  const since = dateInZone(new Date(now.getTime() - (days - 1) * DAY_MS), connection.timeZone);
+  const account = { customerId, loginCustomerId };
   const until = dateInZone(now, connection.timeZone);
+  const sinceFor = (syncedBefore: Date | null) =>
+    dateInZone(new Date(now.getTime() - ((syncedBefore ? RESYNC_DAYS : FIRST_SYNC_DAYS) - 1) * DAY_MS), connection.timeZone);
+  const replaced = (since: string) => ({ organizationId, customerId, date: { gte: new Date(since), lte: new Date(until) } });
+  const stored = <T extends { date: string }>(rows: T[]) => rows.map((r) => ({ ...r, organizationId, customerId, date: new Date(r.date) }));
 
   try {
     const accessToken = await googleAdsAccessToken(decrypt(refreshToken));
-    const rows = await fetchCampaignDays(accessToken, { customerId, loginCustomerId }, since, until);
+    const since = sinceFor(connection.lastSyncedAt);
+    const rows = await fetchCampaignDays(accessToken, account, since, until);
     await prisma.$transaction([
-      prisma.googleAdsCampaignDay.deleteMany({
-        where: { organizationId, customerId, date: { gte: new Date(since), lte: new Date(until) } },
-      }),
-      prisma.googleAdsCampaignDay.createMany({
-        data: rows.map((r) => ({ ...r, organizationId, customerId, date: new Date(r.date) })),
-        skipDuplicates: true,
-      }),
+      prisma.googleAdsCampaignDay.deleteMany({ where: replaced(since) }),
+      prisma.googleAdsCampaignDay.createMany({ data: stored(rows), skipDuplicates: true }),
       prisma.googleAdsConnection.update({ where: { organizationId }, data: { lastSyncedAt: now, lastError: null } }),
     ]);
-    return { status: "ok", rows: rows.length };
+
+    // Aparte: si fallan las palabras clave, las campañas ya quedaron guardadas.
+    const keywordsSince = sinceFor(connection.keywordsSyncedAt);
+    const keywords = await fetchKeywordDays(accessToken, account, keywordsSince, until);
+    await prisma.$transaction([
+      prisma.googleAdsKeywordDay.deleteMany({ where: replaced(keywordsSince) }),
+      prisma.googleAdsKeywordDay.createMany({ data: stored(keywords), skipDuplicates: true }),
+      prisma.googleAdsConnection.update({ where: { organizationId }, data: { keywordsSyncedAt: now } }),
+    ]);
+    return { status: "ok", rows: rows.length + keywords.length };
   } catch (error) {
     const message = await recordFailure(organizationId, error);
     return error instanceof GoogleAdsError && error.revoked ? { status: "revoked" } : { status: "error", message };

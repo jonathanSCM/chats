@@ -10,7 +10,7 @@
 
 Que en el CRM se vea **de qué campaña y palabra clave de Google Ads** viene cada conversación, y si terminó en cotización o venta.
 
-> **El punto de recepción ya está programado y probado en local, pero aún no está desplegado.** Puedes hacer los cambios ya: si el envío falla, la landing debe seguir funcionando igual. La clave del sitio (`siteKey`) te la entregamos cuando el CRM esté desplegado.
+> **El CRM ya está publicado y recibe envíos.** La clave del sitio (`siteKey`) te la entregamos junto con esta guía: úsala donde dice `PENDIENTE`. Si un envío falla, la landing debe seguir funcionando igual.
 
 ---
 

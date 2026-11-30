@@ -5,6 +5,7 @@ import { prisma } from "@/server/db/client";
 import { requireSession } from "@/server/auth/guards";
 import { audit } from "@/server/services/audit";
 import { refreshGoogleAdsAccounts, selectGoogleAdsAccount, syncGoogleAds } from "@/server/services/google-ads-connection";
+import { refreshUsdRate } from "@/server/services/exchange-rate";
 import type { ActionState } from "@/server/actions/types";
 
 const PATH = "/dashboard/organization";
@@ -32,10 +33,22 @@ async function log(me: { organizationId: string; userId: string }, action: strin
   });
 }
 
+/** El cambio del día, sin esperar al cron. Si el servicio falla no estorba: se reintenta solo. */
+async function updateRate(organizationId: string): Promise<boolean> {
+  return refreshUsdRate(organizationId).then(
+    () => true,
+    (error) => {
+      console.warn("[tipo de cambio]", error instanceof Error ? error.message : error);
+      return false;
+    },
+  );
+}
+
 async function sync(organizationId: string): Promise<ActionState> {
   const result = await syncGoogleAds(organizationId);
+  await updateRate(organizationId);
   revalidatePath(PATH);
-  if (result.status === "ok") return { error: null, message: `Listo: ${result.rows} filas de gasto por campaña y día.` };
+  if (result.status === "ok") return { error: null, message: `Listo: ${result.rows} filas de gasto por día (campañas y palabras clave).` };
   if (result.status === "revoked") return { error: "La conexión venció. Vuelve a conectar Google Ads." };
   if (result.status === "error") return { error: result.message };
   return { error: "Primero conecta y elige una cuenta publicitaria." };
@@ -75,6 +88,26 @@ export async function syncGoogleAdsNowAction(): Promise<ActionState> {
     return { error: "Se acaba de sincronizar. Espera unos segundos." };
   }
   return sync(me.organizationId);
+}
+
+/** Tipo de cambio propio para comparar las ventas con el gasto. Vacío = el oficial, actualizado cada día. */
+export async function saveGoogleAdsRateAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const me = await owner();
+  if (!me) return { error: DENIED };
+  const text = String(formData.get("usdRate") ?? "").trim().replace(",", ".");
+  const rate = text ? Number(text) : null;
+  if (rate !== null && !(/^\d+(\.\d{1,6})?$/.test(text) && rate > 0 && rate < 1_000_000)) {
+    return { error: "Escribe un número mayor que cero, por ejemplo 6,96." };
+  }
+  const changed = await prisma.googleAdsConnection.updateMany({ where: { organizationId: me.organizationId }, data: { usdRate: rate } });
+  if (changed.count === 0) return { error: "Primero conecta Google Ads." };
+  await log(me, "google_ads_rate_changed", { usdRate: rate === null ? "automático" : String(rate) });
+  const updated = rate !== null || (await updateRate(me.organizationId));
+  revalidatePath(PATH);
+  if (rate !== null) return { error: null, message: "Tipo de cambio guardado." };
+  return updated
+    ? { error: null, message: "Se usará el tipo de cambio automático." }
+    : { error: "No se pudo consultar el tipo de cambio ahora; se reintentará solo." };
 }
 
 /** Borra la autorización guardada; el gasto ya traído se conserva. */

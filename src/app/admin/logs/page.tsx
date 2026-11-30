@@ -19,6 +19,7 @@ const ACTION_LABEL: Record<string, string> = {
   google_ads_connected: "Google Ads conectado",
   google_ads_account_selected: "Cuenta de Google Ads elegida",
   google_ads_disconnected: "Google Ads desconectado",
+  google_ads_rate_changed: "Tipo de cambio de Google Ads",
   landings_enabled: "Landings y Google Ads habilitado",
   landings_disabled: "Landings y Google Ads deshabilitado",
   settings_updated: "Configuración de plataforma editada",

@@ -7,6 +7,7 @@ import { emitSettledMeetingTranscripts } from "@/server/integrations/domain-even
 import { sweepLeadSla } from "@/server/services/lead-assignment";
 import { isMarketingEnabled } from "@/lib/features";
 import { isGoogleAdsConfigured } from "@/server/services/google-ads";
+import { isRateDue } from "@/server/services/exchange-rate";
 
 // El gasto de HOY cambia durante el día: se refresca varias veces (cada ~5 h), no una.
 const META_ADS_SYNC_INTERVAL_HOURS = 5;
@@ -91,6 +92,23 @@ async function syncGoogleAdsIfDue(): Promise<void> {
   }
 }
 
+/** Tipo de cambio del día para las cuentas de Google Ads que no están en dólares. */
+async function syncExchangeRatesIfDue(): Promise<void> {
+  const connections = await prisma.googleAdsConnection.findMany({
+    where: { currency: { not: null }, organization: { landingsEnabled: true } },
+    select: { organizationId: true, currency: true, timeZone: true, autoRateAt: true },
+  });
+  const now = new Date();
+  for (const c of connections) {
+    if (c.currency === "USD" || !isRateDue(c.autoRateAt, c.timeZone, now)) continue;
+    await enqueue({
+      type: "exchange_rate_sync",
+      payload: { organizationId: c.organizationId },
+      uniqueKey: `exchange-rate-${c.organizationId}-${c.currency}-${now.toISOString().slice(0, 10)}`,
+    });
+  }
+}
+
 /** Una revisión por hora de cada número con reuniones conjuntas (se procesa en el siguiente tick). */
 async function enqueueJointAvailabilityChecks(): Promise<void> {
   const teams = await prisma.meetingTeam.findMany({ where: { enabled: true }, select: { botId: true } });
@@ -150,6 +168,10 @@ export async function POST(req: NextRequest) {
 
   await enqueueJointAvailabilityChecks().catch((error) => {
     console.error("[cron] Error encolando la revisión de reuniones conjuntas:", error);
+  });
+
+  await syncExchangeRatesIfDue().catch((error) => {
+    console.error("[cron] Error encolando el tipo de cambio:", error);
   });
 
   if (isGoogleAdsConfigured()) {

@@ -76,7 +76,7 @@ export default async function RootPage() {
           <h2 className="mb-2 font-display text-lg font-semibold text-ink">Cómo usamos Google Ads</h2>
           <p>
             Si el administrador de una organización conecta su cuenta de Google Ads, {PRODUCT_NAME} consulta sus cuentas
-            publicitarias y las cifras diarias de cada campaña (nombre, gasto, clics, impresiones y conversiones) para
+            publicitarias y las cifras diarias de cada campaña y palabra clave (nombre, gasto, clics, impresiones y conversiones) para
             mostrar cuánto cuesta cada cliente potencial y cada venta. Solo lee esa información: no cambia campañas ni
             presupuestos, no vende esos datos y la conexión se puede quitar en cualquier momento. Más detalle en la{" "}
             <Link href="/privacy" className="text-accent underline">

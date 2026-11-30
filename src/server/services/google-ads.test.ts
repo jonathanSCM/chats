@@ -4,6 +4,7 @@ const m = vi.hoisted(() => ({
   db: {
     googleAdsConnection: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
     googleAdsCampaignDay: { deleteMany: vi.fn(), createMany: vi.fn() },
+    googleAdsKeywordDay: { deleteMany: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -19,8 +20,9 @@ import {
   listGoogleAdsAccounts,
 } from "./google-ads";
 import { dateInZone, refreshGoogleAdsAccounts, syncGoogleAds } from "./google-ads-connection";
-import { buildGoogleAdsReport, reportStart } from "@/lib/google-ads-report";
+import { buildGoogleAdsReport, reportStart, toAccountCurrency } from "@/lib/google-ads-report";
 import type { LandingVisitRow } from "@/lib/landing-report";
+import { buildGoogleAdsDashboard, normalizeKeyword, type DashboardInput, type DashboardOpportunity } from "@/lib/google-ads-dashboard";
 
 const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -127,19 +129,39 @@ describe("sincronización", () => {
   };
   const now = new Date("2026-11-28T03:00:00Z"); // todavía 27 en Lima
 
-  it("la primera vez trae 90 días y reemplaza ese tramo", async () => {
-    m.db.googleAdsConnection.findUnique.mockResolvedValue(connection);
-    let query = "";
+  const keywordRow = {
+    campaign: { id: "1" },
+    adGroup: { id: "7" },
+    adGroupCriterion: { criterionId: "9", keyword: { text: "software a medida", matchType: "PHRASE" } },
+    segments: { date: "2026-11-27" },
+    metrics: { costMicros: "2000000", clicks: "3", impressions: "40" },
+  };
+  const campaignRow = { campaign: { id: "1", name: "A" }, segments: { date: "2026-11-27" }, metrics: { costMicros: "1000000" } };
+
+  it("la primera vez trae 90 días de campañas y palabras clave, y reemplaza ese tramo", async () => {
+    // Las campañas ya se habían sincronizado antes de que existieran las palabras clave.
+    m.db.googleAdsConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: new Date("2026-11-26T00:00:00Z"), keywordsSyncedAt: null });
+    const queries: string[] = [];
     google({
       search: (_id, body) => {
-        query = body.query;
-        return json({ results: [{ campaign: { id: "1", name: "A" }, segments: { date: "2026-11-27" }, metrics: { costMicros: "1000000" } }] });
+        queries.push(body.query);
+        return json({ results: [body.query.includes("keyword_view") ? keywordRow : campaignRow] });
       },
     });
-    expect(await syncGoogleAds("org1", now)).toEqual({ status: "ok", rows: 1 });
-    expect(query).toContain("segments.date >= '2026-08-30' AND segments.date <= '2026-11-27'");
-    expect(m.db.googleAdsCampaignDay.deleteMany).toHaveBeenCalled();
+    expect(await syncGoogleAds("org1", now)).toEqual({ status: "ok", rows: 2 });
+    expect(queries[0]).toContain("segments.date >= '2026-10-29' AND segments.date <= '2026-11-27'");
+    expect(queries[1]).toContain("segments.date >= '2026-08-30' AND segments.date <= '2026-11-27'");
     expect(m.db.googleAdsCampaignDay.createMany.mock.calls[0][0].data[0]).toMatchObject({ organizationId: "org1", customerId: "3000000000", cost: 1 });
+    expect(m.db.googleAdsKeywordDay.createMany.mock.calls[0][0].data[0]).toMatchObject({ keyword: "software a medida", criterionId: "9", cost: 2 });
+  });
+
+  it("si fallan las palabras clave, las campañas quedan guardadas y se anota el error", async () => {
+    m.db.googleAdsConnection.findUnique.mockResolvedValue(connection);
+    google({ search: (_id, body) => (body.query.includes("keyword_view") ? json({}, 500) : json({ results: [campaignRow] })) });
+    expect(await syncGoogleAds("org1", now)).toMatchObject({ status: "error" });
+    expect(m.db.googleAdsCampaignDay.createMany).toHaveBeenCalled();
+    expect(m.db.googleAdsKeywordDay.createMany).not.toHaveBeenCalled();
+    expect(m.db.googleAdsConnection.updateMany.mock.calls[0][0].data.lastError).toContain("500");
   });
 
   it("no consulta nada si la función está apagada o no hay cuenta elegida", async () => {
@@ -233,3 +255,99 @@ describe("reporte de gasto", () => {
     expect(reportStart(null, now)).toBe("2026-08-31");
   });
 });
+
+describe("panel de marketing", () => {
+  const day = (d: string) => new Date(`${d}T15:00:00Z`);
+  const visit = (contactId: string, over: Partial<LandingVisitRow> = {}): LandingVisitRow => ({
+    contactId,
+    conversationId: "conv",
+    createdAt: day("2026-11-20"),
+    formAt: null,
+    gclid: "x",
+    gbraid: null,
+    wbraid: null,
+    fbclid: null,
+    utmSource: null,
+    utmMedium: null,
+    utmCampaign: "prueba",
+    utmTerm: "Software a medida",
+    campaignId: "1",
+    ...over,
+  });
+  const opportunity = (contactId: string, over: Partial<DashboardOpportunity> = {}): DashboardOpportunity => ({
+    id: `o-${contactId}`,
+    contactId,
+    stageId: "s1",
+    open: true,
+    quoted: false,
+    won: false,
+    value: 0,
+    sameCurrency: true,
+    assignedToId: "ana",
+    service: null,
+    ...over,
+  });
+  const input = (over: Partial<DashboardInput> = {}): DashboardInput => ({
+    spend: [{ campaignId: "1", campaignName: "Software", date: new Date("2026-11-20"), cost: 100, clicks: 20, impressions: 1000 }],
+    keywords: [
+      { campaignId: "1", keyword: "software a medida", matchType: "PHRASE", cost: 40, clicks: 8, impressions: 300 },
+      { campaignId: "1", keyword: "erp gratis", matchType: "BROAD", cost: 60, clicks: 12, impressions: 700 },
+    ],
+    visits: [visit("c1"), visit("c2")],
+    opportunities: [
+      opportunity("c1", { stageId: "ganado", open: false, won: true, value: 900, closedAt: day("2026-11-25") }),
+      opportunity("c2", { assignedToId: "beto", value: 300 }),
+    ],
+    cityByContact: new Map([["c1", "Lima"]]),
+    stages: [
+      { id: "s1", label: "Por calificar", color: "#000" },
+      { id: "ganado", label: "Ganado", color: "#0f0" },
+    ],
+    reached: new Map(),
+    since: "2026-11-01",
+    until: "2026-11-28",
+    currency: "PEN",
+    timeZone: "America/Lima",
+    filters: {},
+    ...over,
+  });
+
+  it("calcula costos, retorno, embudo y palabras clave", () => {
+    const d = buildGoogleAdsDashboard(input());
+    expect(d.metrics).toMatchObject({ cost: 100, leads: 2, won: 1, wonValue: 900, costPerClick: 5, costPerLead: 50, costPerSale: 100, roas: 9, openValue: 300 });
+    expect(d.funnel.map((f) => f.count)).toEqual([1000, 20, 2, 2, 1]);
+    expect(d.keywords.map((k) => [k.keyword, k.cost, k.leads, k.won])).toEqual([
+      ["erp gratis", 60, 0, 0],
+      ["software a medida", 40, 2, 1],
+    ]);
+    expect(normalizeKeyword('+Software "a medida"')).toBe("software a medida");
+  });
+
+  it("no atribuye al anuncio ventas cerradas antes de la visita ni suma otras monedas", () => {
+    const d = buildGoogleAdsDashboard(
+      input({
+        opportunities: [
+          opportunity("c1", { stageId: "ganado", open: false, won: true, value: 900, closedAt: day("2026-01-10") }),
+          opportunity("c2", { stageId: "ganado", open: false, won: true, value: 500, sameCurrency: false, closedAt: day("2026-11-26") }),
+        ],
+      }),
+    );
+    expect(d.metrics).toMatchObject({ won: 1, wonValue: 0 });
+    expect(d.otherCurrency).toBe(1);
+  });
+
+  it("convierte las ventas en dólares solo si hay tipo de cambio", () => {
+    expect(toAccountCurrency(100, "USD", "BOB", 6.96)).toEqual({ value: 696, sameCurrency: true });
+    expect(toAccountCurrency(100, "USD", "BOB", null)).toEqual({ value: 100, sameCurrency: false });
+    expect(toAccountCurrency(100, "BOB", "BOB", 6.96)).toEqual({ value: 100, sameCurrency: true });
+    expect(toAccountCurrency(100, "PEN", "BOB", 6.96)).toEqual({ value: 100, sameCurrency: false });
+  });
+
+  it("filtra por vendedor, ciudad, campaña y fechas", () => {
+    expect(buildGoogleAdsDashboard(input({ filters: { vendorId: "beto" } })).metrics).toMatchObject({ leads: 1, won: 0, cost: 100 });
+    expect(buildGoogleAdsDashboard(input({ filters: { city: "Lima" } })).metrics.leads).toBe(1);
+    expect(buildGoogleAdsDashboard(input({ filters: { campaignId: "2" } })).metrics).toMatchObject({ leads: 0, cost: 0 });
+    expect(buildGoogleAdsDashboard(input({ since: "2026-11-21" })).metrics).toMatchObject({ leads: 0, cost: 0 });
+  });
+});
+

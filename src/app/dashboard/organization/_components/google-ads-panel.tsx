@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import {
   disconnectGoogleAdsAction,
   refreshGoogleAdsAccountsAction,
+  saveGoogleAdsRateAction,
   selectGoogleAdsAccountAction,
   syncGoogleAdsNowAction,
 } from "@/server/actions/google-ads";
 import type { ActionState } from "@/server/actions/types";
 import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
 import { useT } from "@/lib/i18n/client";
 
 export interface GoogleAdsPanelState {
@@ -19,6 +21,9 @@ export interface GoogleAdsPanelState {
   needsReconnect: boolean;
   accounts: { id: string; label: string }[];
   selected: { id: string; label: string } | null;
+  currency: string | null;
+  usdRate: string | null;
+  autoRate: { rate: string; source: string; at: string | null } | null;
   lastSyncedAt: string | null;
   error: string | null;
 }
@@ -104,6 +109,8 @@ export function GoogleAdsPanel({ state, result }: { state: GoogleAdsPanelState; 
             </ul>
           )}
 
+          {state.selected && state.currency && state.currency !== "USD" && <RateForm currency={state.currency} rate={state.usdRate} auto={state.autoRate} />}
+
           <div className="flex flex-wrap gap-2">
             {state.selected ? (
               <Button type="button" size="sm" disabled={pending} onClick={() => run(syncGoogleAdsNowAction)}>
@@ -144,5 +151,50 @@ export function GoogleAdsPanel({ state, result }: { state: GoogleAdsPanelState; 
       {state.error && state.error !== feedback?.error && <p className="text-sm text-danger">{state.error}</p>}
       {feedback?.message && !pending && <p className="text-sm text-accent">{feedback.message}</p>}
     </section>
+  );
+}
+
+/** Las ventas del CRM están en dólares: para comparar con el gasto hace falta saber cuánto vale cada uno. */
+function RateForm({ currency, rate, auto }: { currency: string; rate: string | null; auto: GoogleAdsPanelState["autoRate"] }) {
+  const t = useT();
+  const [state, formAction, pending] = useActionState<ActionState, FormData>(saveGoogleAdsRateAction, { error: null });
+
+  return (
+    <form action={formAction} className="space-y-1">
+      <p className="text-sm text-ink">
+        {rate
+          ? t("Tipo de cambio fijado a mano: 1 US$ = {rate} {currency}", { rate, currency })
+          : auto
+            ? t("Tipo de cambio automático: 1 US$ = {rate} {currency}", { rate: auto.rate, currency })
+            : t("Todavía no se obtuvo el tipo de cambio automático.")}
+      </p>
+      {auto?.at && (
+        <p className="text-xs text-ink-faint">
+          {t("Actualizado el {date}. Fuente:", { date: new Date(auto.at).toLocaleString("es") })}{" "}
+          {auto.source === "bcb" ? (
+            <a href="https://bo.dolarapi.com" target="_blank" rel="noopener noreferrer" className="underline">
+              {t("oficial de Bolivia (DolarApi)")}
+            </a>
+          ) : (
+            // Sus condiciones de uso gratuito piden este enlace.
+            <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline">
+              Rates By Exchange Rate API
+            </a>
+          )}
+        </p>
+      )}
+      <Label htmlFor="google-ads-rate">{t("Usar otro valor (déjalo vacío para el automático)")}</Label>
+      <div className="flex gap-2">
+        <Input id="google-ads-rate" name="usdRate" inputMode="decimal" defaultValue={rate ?? ""} className="w-32" />
+        <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+          {t("Guardar")}
+        </Button>
+      </div>
+      <p className="text-xs text-ink-faint">
+        {t("Se usa para calcular ingresos y retorno en Marketing. Si escribes los importes de venta directamente en {currency}, pon 1.", { currency })}
+      </p>
+      {state.error && <p className="text-sm text-danger">{state.error}</p>}
+      {state.message && !pending && <p className="text-sm text-accent">{state.message}</p>}
+    </form>
   );
 }

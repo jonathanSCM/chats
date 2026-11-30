@@ -30,6 +30,7 @@ import { ServerClock } from "@/components/layout/server-clock";
 import { OrgSwitcher } from "@/components/layout/org-switcher";
 import { getUserMemberships } from "@/server/services/organization-membership";
 import { isMarketingEnabled } from "@/lib/features";
+import { getGoogleAdsDashboardAccount } from "@/server/services/google-ads-dashboard";
 import { accentStyle, BRAND_PARENT_SELECT, resolveOrgBrand } from "@/lib/brand";
 import { getAiNotice } from "@/server/services/ai/notice";
 import { getOrgCredits, getPlanValidity } from "@/server/services/ai/credits";
@@ -76,6 +77,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
       )
     : [];
 
+  // Marketing aparece con Meta encendido o, para el administrador, con Google Ads conectado.
+  const showMarketing =
+    isMarketingEnabled() ||
+    Boolean(
+      org?.landingsEnabled &&
+        (session?.user.role === "OWNER" || session?.user.role === "SUPERADMIN") &&
+        (await getGoogleAdsDashboardAccount(org.id)),
+    );
+
   const serverNowIso = new Date().toISOString();
   // Antes usaba el huso horario del SO del servidor (UTC en producción, sin
   // relación con dónde está el negocio) -- ahora muestra la hora en la zona
@@ -102,7 +112,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <NavLink href="/dashboard" exact icon={<LayoutDashboard size={18} />}>Dashboard</NavLink>
         <NavLink href="/dashboard/inbox" icon={<MessageCircle size={18} />}>Chats</NavLink>
         <NavLink href="/dashboard/seguimiento" icon={<ClipboardList size={18} />}>{t("Seguimiento")}</NavLink>
-        {isMarketingEnabled() && (
+        {showMarketing && (
           <NavLink href="/dashboard/marketing" icon={<Megaphone size={18} />}>Marketing</NavLink>
         )}
         <NavLink href="/dashboard/calendario" icon={<CalendarDays size={18} />}>{t("Calendario")}</NavLink>

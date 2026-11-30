@@ -166,6 +166,7 @@ model Organization {
   landingVisits       LandingVisit[]
   googleAdsConnection GoogleAdsConnection?
   googleAdsDays       GoogleAdsCampaignDay[]
+  googleAdsKeywords   GoogleAdsKeywordDay[]
   integrationKeys     IntegrationKey[]
   integrationWebhooks IntegrationWebhook[]
   idempotencyRecords  IdempotencyRecord[]
@@ -1530,10 +1531,18 @@ model GoogleAdsConnection {
   customerName    String?
   loginCustomerId String?
   currency        String?
+  /// Cuántas unidades de la moneda de la cuenta vale 1 US$ de las ventas del CRM. Lo fija el dueño.
+  usdRate         Decimal?  @db.Decimal(18, 6)
+  /// Cambio del día (se usa mientras el dueño no fije uno propio en usdRate).
+  autoRate        Decimal?  @db.Decimal(18, 6)
+  autoRateSource  String?
+  autoRateAt      DateTime?
   timeZone        String?
   connectedById   String?
   needsReconnect  Boolean   @default(false)
   lastSyncedAt    DateTime?
+  /// Aparte: las palabras clave se empezaron a traer después y pueden fallar solas.
+  keywordsSyncedAt DateTime?
   lastError       String?   @db.Text
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -1558,4 +1567,26 @@ model GoogleAdsCampaignDay {
   @@unique([organizationId, customerId, campaignId, date])
   @@index([organizationId, customerId, date])
   @@map("google_ads_campaign_days")
+}
+
+// Gasto por palabra clave y día.
+model GoogleAdsKeywordDay {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerId     String
+  campaignId     String
+  adGroupId      String
+  criterionId    String
+  keyword        String
+  matchType      String?
+  date           DateTime     @db.Date
+  cost           Decimal      @db.Decimal(18, 6)
+  clicks         Int
+  impressions    Int
+  conversions    Float
+
+  @@unique([organizationId, customerId, adGroupId, criterionId, date])
+  @@index([organizationId, customerId, date])
+  @@map("google_ads_keyword_days")
 }

@@ -119,7 +119,7 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-ink">Qué datos usamos:</strong> las cuentas publicitarias a las que tiene acceso el
               correo conectado (identificador, nombre, moneda y zona horaria) y, de la cuenta elegida, el identificador y
-              nombre de cada campaña con su gasto, clics, impresiones y conversiones por día.
+              nombre de cada campaña, y sus palabras clave, con su gasto, clics, impresiones y conversiones por día.
             </li>
             <li>
               <strong className="text-ink">Para qué:</strong> mostrar a los administradores de tu organización cuánto gasta

@@ -287,6 +287,7 @@ export async function GET() {
             estimatedValue: true,
             proposalSentAt: true,
             wonAt: true,
+            lostAt: true,
             stage: { select: { role: true, requiresProposalFields: true } },
           },
         });
@@ -296,6 +297,7 @@ export async function GET() {
     // Si se sacó de "Ganado", deja de contar como venta.
     won: o.stage.role === "WON",
     value: o.estimatedValue ? Number(o.estimatedValue) : 0,
+    closedAt: o.wonAt ?? o.lostAt,
   }));
   const landingReport = buildLandingReport(landingVisits, landingResults);
 

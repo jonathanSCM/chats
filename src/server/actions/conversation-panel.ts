@@ -160,11 +160,20 @@ export async function getAdInsightsAction(
     where: { id: conversationId },
     select: {
       adReferralData: true,
-      bot: { select: { whatsappConnection: { select: { accessToken: true } } } },
+      bot: {
+        select: {
+          whatsappConnection: { select: { accessToken: true } },
+          // El token de Meta Ads (el de la conexión de anuncios, con ads_read) es el que lee el rendimiento;
+          // el de WhatsApp no tiene ese permiso.
+          organization: { select: { metaAdsAccessToken: true } },
+        },
+      },
     },
   });
   const sourceId = (conversation?.adReferralData as { sourceId?: string | null } | null)?.sourceId;
-  const accessToken = conversation?.bot.whatsappConnection?.accessToken;
+  const adsToken = conversation?.bot.organization.metaAdsAccessToken;
+  const whatsappToken = conversation?.bot.whatsappConnection?.accessToken;
+  const accessToken = adsToken ?? whatsappToken;
   if (!sourceId || !accessToken) {
     return { error: "Esta conversación no tiene un anuncio de Meta asociado." };
   }

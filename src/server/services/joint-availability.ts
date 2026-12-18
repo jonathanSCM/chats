@@ -2,6 +2,7 @@ import { prisma } from "@/server/db/client";
 import { CalendarBusyError, getUserBusy, isRevokedGrantError } from "@/server/services/google-calendar-user";
 import { jointSlots, type PersonAvailability } from "@/lib/joint-slots";
 import { parseWeeklyRanges } from "@/lib/meeting-availability";
+import { getCrmMeetingBusy } from "@/server/services/meeting-busy";
 
 /**
  * Horarios en común del equipo de reunión de un número de WhatsApp. Si a cualquiera de las personas le falta algo (o su
@@ -109,6 +110,7 @@ export async function getJointAvailability(botId: string, now: Date = new Date()
   if (problems.length > 0) return { status: "unavailable", team: info, problems };
 
   const people = results.flatMap((r) => ("person" in r ? [r.person] : []));
-  const slots = jointSlots(people, team, now);
+  const crmBusy = await getCrmMeetingBusy(team.bot.organizationId, userIds, from, to);
+  const slots = jointSlots(people.map((person) => ({ ...person, busy: [...person.busy, ...crmBusy] })), team, now);
   return { status: "ok", team: info, slots, warnings: results.flatMap((r) => ("warnings" in r ? r.warnings : [])) };
 }

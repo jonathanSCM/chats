@@ -46,7 +46,7 @@ function getCalendarClient(): calendar_v3.Calendar {
 export async function getOrCreateOrgCalendar(organizationId: string, organizationName: string): Promise<string> {
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: organizationId },
-    select: { googleCalendarId: true, timezone: true },
+    select: { googleCalendarId: true, timezone: true, googleCalendarShares: true },
   });
   const calendar = getCalendarClient();
 
@@ -64,6 +64,14 @@ export async function getOrCreateOrgCalendar(organizationId: string, organizatio
   if (!calendarId) throw new Error("Google Calendar no devolvió un id para el calendario creado.");
 
   await prisma.organization.update({ where: { id: organizationId }, data: { googleCalendarId: calendarId } });
+
+  // El calendario nuevo nace sin permisos: si la organización ya tenía correos compartidos (el anterior se perdió o era de
+  // otra cuenta), se les vuelve a dar acceso. Sin esto el CRM seguía diciendo "compartido" y en Google no lo estaba.
+  for (const email of org.googleCalendarShares) {
+    await calendar.acl
+      .insert({ calendarId, sendNotifications: false, requestBody: { role: "reader", scope: { type: "user", value: email } } })
+      .catch((error) => console.warn(`[google-calendar] No se pudo volver a compartir el calendario nuevo con ${email}:`, error?.message ?? error));
+  }
   return calendarId;
 }
 

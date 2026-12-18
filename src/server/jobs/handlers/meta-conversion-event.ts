@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { reportOpportunityQualified, reportOpportunityWon } from "@/server/services/meta-conversions";
+import { reportLeadSubmitted, reportOpportunityQualified, reportOpportunityWon } from "@/server/services/meta-conversions";
 
 export const metaConversionEventPayload = z.object({
   opportunityId: z.string(),
-  eventName: z.enum(["QualifiedLead", "Purchase"]),
+  eventName: z.enum(["LeadSubmitted", "QualifiedLead", "Purchase"]),
 });
 
 /**
@@ -17,7 +17,9 @@ export const metaConversionEventPayload = z.object({
 export async function handleMetaConversionEvent(rawPayload: unknown): Promise<void> {
   const { opportunityId, eventName } = metaConversionEventPayload.parse(rawPayload);
 
-  if (eventName === "QualifiedLead") {
+  if (eventName === "LeadSubmitted") {
+    await reportLeadSubmitted(opportunityId);
+  } else if (eventName === "QualifiedLead") {
     await reportOpportunityQualified(opportunityId);
   } else {
     await reportOpportunityWon(opportunityId);

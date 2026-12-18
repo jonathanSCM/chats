@@ -11,6 +11,7 @@ import { linkAttributionToOpportunity } from "@/server/services/meta-attribution
 import { parseGuestEmails } from "@/lib/guest-emails";
 import { createMeetEvent, getOrCreateOrgCalendar, isGoogleMeetEnabled } from "@/server/services/google-calendar";
 import { createUserMeetEvent, hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
+import { queueMeetingConference } from "@/server/services/meeting-conference";
 import { scheduleMeetingBotJoin } from "@/server/services/meeting-bot";
 import type { ActionState } from "./types";
 
@@ -175,6 +176,9 @@ export async function createMeetingFromConversationAction(
     },
   });
 
+  if (googleCalendarOwnerId && googleEventId && !meetingUrl && parsed.data.withGoogleMeet) {
+    await queueMeetingConference(meeting.id).catch((error) => console.error("[inbox-meetings] No se pudo programar el enlace:", error));
+  }
   if (meetingUrl && botEnabled) {
     await scheduleMeetingBotJoin(meeting.id, scheduledAt);
   }

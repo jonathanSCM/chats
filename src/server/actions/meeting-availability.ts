@@ -100,7 +100,6 @@ export async function saveMeetingTeamAction(input: MeetingTeamInput): Promise<Ac
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   const { botId, ownerUserId, enabled, ...rest } = parsed.data;
   const memberUserIds = [...new Set(rest.memberUserIds)].filter((id) => id !== ownerUserId);
-  if (enabled && memberUserIds.length === 0) return { error: "Elige al menos otra persona que deba asistir." };
 
   const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { organizationId: true } });
   if (!bot || bot.organizationId !== organizationId) return { error: "Número de WhatsApp no encontrado." };

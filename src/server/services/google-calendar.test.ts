@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   calGet: vi.fn(),
   calInsert: vi.fn(),
   eventInsert: vi.fn(),
+  aclInsert: vi.fn(),
 }));
 
 vi.mock("@/server/db/client", () => ({
@@ -15,7 +16,7 @@ vi.mock("@/server/db/client", () => ({
 vi.mock("googleapis", () => ({
   google: {
     auth: { OAuth2: class { setCredentials() {} } },
-    calendar: () => ({ calendars: { get: m.calGet, insert: m.calInsert }, events: { insert: m.eventInsert } }),
+    calendar: () => ({ calendars: { get: m.calGet, insert: m.calInsert }, events: { insert: m.eventInsert }, acl: { insert: m.aclInsert } }),
   },
 }));
 
@@ -31,14 +32,14 @@ beforeEach(() => {
 
 describe("getOrCreateOrgCalendar", () => {
   it("si el calendario guardado todavía existe, lo reutiliza sin crear otro", async () => {
-    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal-viejo", timezone: "America/Lima" });
+    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal-viejo", timezone: "America/Lima", googleCalendarShares: [] });
     m.calGet.mockResolvedValue({ data: {} });
     await expect(getOrCreateOrgCalendar("org1", "Acme")).resolves.toBe("cal-viejo");
     expect(m.calInsert).not.toHaveBeenCalled();
   });
 
   it("si el calendario guardado ya no existe en Google (404), crea uno nuevo con la zona de la organización y guarda su id", async () => {
-    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal-borrado", timezone: "America/Lima" });
+    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal-borrado", timezone: "America/Lima", googleCalendarShares: [] });
     m.calGet.mockRejectedValue({ code: 404 });
     m.calInsert.mockResolvedValue({ data: { id: "cal-nuevo" } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -50,14 +51,44 @@ describe("getOrCreateOrgCalendar", () => {
   });
 
   it("un error que no es 'no existe' (red, permisos) no se confunde con calendario perdido: se propaga", async () => {
-    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal", timezone: "America/Lima" });
+    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: "cal", timezone: "America/Lima", googleCalendarShares: [] });
     m.calGet.mockRejectedValue({ code: 500 });
     await expect(getOrCreateOrgCalendar("org1", "Acme")).rejects.toMatchObject({ code: 500 });
     expect(m.calInsert).not.toHaveBeenCalled();
   });
 
+  it("al recrear el calendario lo vuelve a compartir (sin correo de aviso) con quienes la organización ya tenía anotados", async () => {
+    m.orgFindUniqueOrThrow.mockResolvedValue({
+      googleCalendarId: "cal-borrado",
+      timezone: "America/Lima",
+      googleCalendarShares: ["a@g.com", "b@g.com"],
+    });
+    m.calGet.mockRejectedValue({ code: 404 });
+    m.calInsert.mockResolvedValue({ data: { id: "cal-nuevo" } });
+    m.aclInsert.mockResolvedValue({});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await getOrCreateOrgCalendar("org1", "Acme");
+    expect(m.aclInsert).toHaveBeenCalledTimes(2);
+    expect(m.aclInsert).toHaveBeenCalledWith({
+      calendarId: "cal-nuevo",
+      sendNotifications: false,
+      requestBody: { role: "reader", scope: { type: "user", value: "a@g.com" } },
+    });
+    warn.mockRestore();
+  });
+
+  it("si no se puede volver a compartir con alguien, igual devuelve el calendario nuevo", async () => {
+    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: null, timezone: "America/Lima", googleCalendarShares: ["a@g.com"] });
+    m.calInsert.mockResolvedValue({ data: { id: "cal-nuevo" } });
+    m.aclInsert.mockRejectedValue(new Error("403"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(getOrCreateOrgCalendar("org1", "Acme")).resolves.toBe("cal-nuevo");
+    warn.mockRestore();
+  });
+
   it("sin calendario guardado, crea uno", async () => {
-    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: null, timezone: "America/La_Paz" });
+    m.orgFindUniqueOrThrow.mockResolvedValue({ googleCalendarId: null, timezone: "America/La_Paz", googleCalendarShares: [] });
     m.calInsert.mockResolvedValue({ data: { id: "cal-nuevo" } });
     await expect(getOrCreateOrgCalendar("org1", "Acme")).resolves.toBe("cal-nuevo");
     expect(m.calGet).not.toHaveBeenCalled();

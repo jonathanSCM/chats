@@ -95,6 +95,9 @@ export async function exchangeGoogleCalendarCode(code: string, userId: string): 
   const previous = await prisma.googleCalendarAccount.findUnique({ where: { userId }, select: { googleEmail: true } });
   const otherAccount = Boolean(previous && previous.googleEmail !== data.email);
 
+  // En otra cuenta no existen las copias anteriores: se olvidan para que se creen de nuevo en la nueva.
+  if (otherAccount) await prisma.meetingMemberCopy.deleteMany({ where: { userId } }).catch(() => {});
+
   await prisma.googleCalendarAccount.upsert({
     where: { userId },
     create: {
@@ -349,6 +352,7 @@ export async function createUserMeetEvent({
   scheduledAt,
   durationMinutes,
   attendeeEmails,
+  silentAttendeeEmails,
   existingMeetingUrl,
   generateMeetLink,
   timeZone,
@@ -360,6 +364,8 @@ export async function createUserMeetEvent({
   scheduledAt: Date;
   durationMinutes: number;
   attendeeEmails?: string[];
+  /** Gente del equipo que asiste: queda en el evento ya aceptada y SIN correo de invitación. */
+  silentAttendeeEmails?: string[];
   existingMeetingUrl?: string | null;
   generateMeetLink?: boolean;
   description?: string;
@@ -395,6 +401,19 @@ export async function createUserMeetEvent({
 
   const eventId = res.data.id;
   if (!eventId) throw new Error("Google Calendar no devolvió el evento creado.");
+
+  // En una segunda llamada porque el aviso por correo es por pedido, no por invitado: primero el cliente (con correo) y
+  // después el equipo (sin correo). Si falla, la cita ya está creada: se reintenta una vez y se deja registrado.
+  if (silentAttendeeEmails?.length) {
+    const attendees = [
+      ...(res.data.attendees ?? []),
+      ...silentAttendeeEmails.map((email) => ({ email, responseStatus: "accepted" })),
+    ];
+    const add = () => client.calendar.events.patch({ calendarId: client.calendarId, eventId, sendUpdates: "none", requestBody: { attendees } });
+    await add()
+      .catch(() => add())
+      .catch((error) => console.error("[google-calendar-user] No se pudo agregar al equipo a la cita:", error));
+  }
   const meetingUrl = existingMeetingUrl ?? res.data.hangoutLink ?? null;
   return { meetingUrl, eventId, calendarId: client.calendarId };
 }
@@ -518,7 +537,66 @@ export async function stopWatch(userId: string): Promise<void> {
     .catch(() => {});
 }
 
+// ─── Copias de las reuniones del equipo en el calendario propio de cada persona ─────────────────
+
+function googleCode(error: unknown): number | undefined {
+  return (error as { code?: number })?.code;
+}
+
+/** ¿La persona ya tiene ese evento en su calendario principal? (es invitada: no necesita copia). */
+export async function userHasEvent(userId: string, eventId: string): Promise<boolean> {
+  const client = await getCalendarClientForUser(userId);
+  if (!client) return false;
+  try {
+    const res = await client.calendar.events.get({ calendarId: "primary", eventId });
+    return res.data.status !== "cancelled";
+  } catch (error) {
+    if (googleCode(error) === 404 || googleCode(error) === 410) return false;
+    throw error;
+  }
+}
+
+/** Calendario donde se guardan las copias de esta persona: el de destino que eligió o, si no, el principal. */
+export async function userCopyCalendarId(userId: string): Promise<string | null> {
+  const account = await prisma.googleCalendarAccount.findUnique({ where: { userId }, select: { destinationCalendarId: true } });
+  return account ? account.destinationCalendarId || "primary" : null;
+}
+
+/** Crea o corrige la copia con un id fijo: nunca se duplica, y si alguien la borró se vuelve a poner. */
+export async function saveUserCopy(userId: string, calendarId: string, eventId: string, body: calendar_v3.Schema$Event): Promise<void> {
+  const client = await getCalendarClientForUser(userId);
+  if (!client) throw new Error("Este usuario no tiene Google Calendar conectado.");
+  const { calendar } = client;
+  try {
+    await calendar.events.patch({ calendarId, eventId, sendUpdates: "none", requestBody: body });
+    return;
+  } catch (error) {
+    if (googleCode(error) !== 404 && googleCode(error) !== 410) throw error;
+  }
+  try {
+    await calendar.events.insert({ calendarId, sendUpdates: "none", requestBody: { ...body, id: eventId } });
+  } catch (error) {
+    if (googleCode(error) !== 409) throw error;
+    // El id existió y se borró: Google no deja reutilizarlo con insert, pero sí restaurarlo con update.
+    await calendar.events.update({ calendarId, eventId, sendUpdates: "none", requestBody: body });
+  }
+}
+
+export async function deleteUserCopy(userId: string, calendarId: string, eventId: string): Promise<void> {
+  const client = await getCalendarClientForUser(userId);
+  if (!client) return; // sin conexión ya no se puede tocar su calendario
+  await client.calendar.events.delete({ calendarId, eventId, sendUpdates: "none" }).catch((error) => {
+    if (googleCode(error) !== 404 && googleCode(error) !== 410) throw error;
+  });
+}
+
 export async function disconnectGoogleCalendar(userId: string): Promise<void> {
+  // Antes de perder el acceso se quitan de su calendario las copias de reuniones que puso el CRM.
+  const copies = await prisma.meetingMemberCopy.findMany({ where: { userId, eventId: { not: null } } }).catch(() => []);
+  for (const copy of copies) {
+    await deleteUserCopy(userId, copy.calendarId as string, copy.eventId as string).catch(() => {});
+  }
+  await prisma.meetingMemberCopy.deleteMany({ where: { userId } }).catch(() => {});
   await stopWatch(userId).catch(() => {});
   await prisma.googleCalendarAccount.delete({ where: { userId } }).catch(() => {});
 }

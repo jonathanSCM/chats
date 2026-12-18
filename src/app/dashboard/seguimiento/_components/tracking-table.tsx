@@ -2,6 +2,7 @@
 
 import { DUE_COLOR, leadScoreColor } from "@/lib/status-colors";
 import { TranscriptUpload } from "./transcript-upload";
+import { SaleConfirmation } from "./sale-confirmation";
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -96,6 +97,11 @@ export interface Row {
   need: string;
   stage: PipelineStage;
   estimatedValue: number | null;
+  saleConfirmationEnabled?: boolean;
+  saleConfirmedAt?: string | null;
+  saleChannel?: string | null;
+  saleValue?: number | null;
+  saleCurrency?: string | null;
   expectedCloseDate: string | null;
   updatedAt: string;
   lastUpdate: string;
@@ -1836,6 +1842,11 @@ function DetailPanel({
               </p>
             )}
           </Field>
+
+          {row.saleConfirmationEnabled && row.stage.role === "WON" && editable && (
+            <SaleConfirmation opportunityId={row.id} confirmedAt={row.saleConfirmedAt ?? null}
+              channel={row.saleChannel ?? null} amount={row.saleValue ?? null} currency={row.saleCurrency ?? null} disabled={locked} />
+          )}
 
           {row.stage.role === "LOST" && editable && (
             <Field label="Motivo de la pérdida">

@@ -47,6 +47,8 @@ export default async function SeguimientoPage({
   const viewingAllStages = estado === "todos";
 
   const organizationId = session.user.organizationId;
+  const saleConfirmationEnabled = (await prisma.organization.findUnique({ where: { id: organizationId },
+    select: { metaConversionDestinationRequired: true } }))?.metaConversionDestinationRequired ?? false;
   const isAdmin = session.user.role === "OWNER" || session.user.role === "SUPERADMIN";
 
   const stages = await getOrgStages(organizationId);
@@ -177,6 +179,11 @@ export default async function SeguimientoPage({
     need: o.needSummary ?? o.title,
     stage: o.stage,
     estimatedValue: o.estimatedValue ? Number(o.estimatedValue) : null,
+    saleConfirmationEnabled,
+    saleConfirmedAt: o.saleConfirmedAt?.toISOString() ?? null,
+    saleChannel: o.saleChannel,
+    saleValue: o.saleValue ? Number(o.saleValue) : null,
+    saleCurrency: o.saleCurrency,
     expectedCloseDate: o.expectedCloseDate?.toISOString() ?? null,
     updatedAt: o.updatedAt.toISOString(),
     lastUpdate: o.lastUpdate ?? "",

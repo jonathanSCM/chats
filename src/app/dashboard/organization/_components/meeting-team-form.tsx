@@ -126,6 +126,7 @@ export function MeetingTeamForm({ botName, initial, people }: { botName: string;
 
           <fieldset className="space-y-1.5">
             <legend className="text-sm font-medium text-ink">{t("También deben estar libres (van como invitados)")}</legend>
+            <p className="text-xs text-ink-faint">{t("Opcional: sin marcar a nadie, solo se revisa la agenda de quien organiza.")}</p>
             <div className="flex flex-wrap gap-3">
               {people
                 .filter((p) => p.userId !== team.ownerUserId)

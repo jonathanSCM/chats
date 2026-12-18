@@ -2,6 +2,39 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/client";
 import type { AdReferralInfo } from "@/server/services/whatsapp";
 import type { AdInfo } from "@/server/services/meta-ads";
+import { resolveAdInfo } from "@/server/services/meta-ads";
+import { decrypt } from "@/lib/crypto";
+import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
+import { enqueue } from "@/server/jobs/queue";
+
+async function queueLeadSubmitted(organizationId: string, opportunityId: string): Promise<void> {
+  const org = await prisma.organization.findUnique({ where: { id: organizationId },
+    select: { metaAdAccountId: true, metaConversionDestinationRequired: true, metaConversionDatasetId: true, metaConversionWabaId: true } });
+  const account = normalizeMetaAdAccountId(org?.metaAdAccountId);
+  if (!account || !org?.metaConversionDestinationRequired || !org.metaConversionDatasetId || !org.metaConversionWabaId) return;
+  const touch = await prisma.metaAttributionTouch.findFirst({ where: { organizationId, opportunityId,
+    adAccountId: { in: [account, `act_${account}`] }, ctwaClid: { not: null } }, select: { id: true } });
+  if (!touch) return;
+  await enqueue({ type: "meta_conversion_event", payload: { opportunityId, eventName: "LeadSubmitted" },
+    uniqueKey: `meta-lead-submitted-${opportunityId}` });
+}
+
+/** Resolve an ad with the organization's marketing connection. A missing connection
+ * leaves the original referral available for later reconciliation. */
+export async function enrichMetaReferral(organizationId: string, referral: AdReferralInfo): Promise<AdReferralInfo & Partial<AdInfo>> {
+  if (!referral.sourceId || referral.sourceType !== "ad") return referral;
+  try {
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { metaAdsAccessToken: true },
+    });
+    if (!org?.metaAdsAccessToken) return referral;
+    const info = await resolveAdInfo(referral.sourceId, decrypt(org.metaAdsAccessToken));
+    return { ...referral, ...(info ?? {}) };
+  } catch {
+    return referral;
+  }
+}
 
 /**
  * Registra un touch de atribución (Anuncio → WhatsApp → conversación →
@@ -20,11 +53,22 @@ export async function recordAttributionTouch(params: {
   adReferral: AdReferralInfo & Partial<AdInfo>;
 }): Promise<void> {
   const { organizationId, contactId, conversationId, adReferral } = params;
+  if (adReferral.ctwaClid) {
+    const existing = await prisma.metaAttributionTouch.findFirst({
+      where: { organizationId, conversationId, ctwaClid: adReferral.ctwaClid }, select: { id: true },
+    });
+    if (existing) return;
+  }
+  const linked = await prisma.metaAttributionTouch.findFirst({
+    where: { organizationId, conversationId, opportunityId: { not: null } },
+    orderBy: { capturedAt: "desc" }, select: { opportunityId: true },
+  });
   await prisma.metaAttributionTouch.create({
     data: {
       organizationId,
       contactId,
       conversationId,
+      opportunityId: linked?.opportunityId ?? null,
       ctwaClid: adReferral.ctwaClid ?? null,
       sourceId: adReferral.sourceId ?? null,
       sourceType: adReferral.sourceType ?? null,
@@ -35,10 +79,35 @@ export async function recordAttributionTouch(params: {
       campaignName: adReferral.campaignName ?? null,
       adsetId: adReferral.adsetId ?? null,
       adsetName: adReferral.adsetName ?? null,
-      adId: adReferral.sourceId ?? null,
+      adId: adReferral.sourceType === "ad" ? adReferral.sourceId : null,
       adName: adReferral.adName ?? null,
     },
   });
+}
+
+/** Reconcile referrals whose ad could not be resolved when the message arrived. */
+export async function reconcileMetaAttribution(organizationId: string, accountId: string): Promise<void> {
+  const touches = await prisma.metaAttributionTouch.findMany({
+    where: { organizationId, adAccountId: null, sourceType: "ad", sourceId: { not: null } },
+    select: { id: true, sourceId: true, opportunityId: true },
+  });
+  const ids = [...new Set(touches.flatMap((t) => t.sourceId ? [t.sourceId] : []))];
+  if (!ids.length) return;
+  const ads = await prisma.adSpendSnapshot.findMany({
+    where: { organizationId, adAccountId: accountId, adId: { in: ids } },
+    distinct: ["adId"], orderBy: { date: "desc" },
+    select: { adId: true, adName: true, adsetId: true, adsetName: true, campaignId: true, campaignName: true },
+  });
+  const byId = new Map(ads.map((ad) => [ad.adId, ad]));
+  for (const touch of touches) {
+    const ad = touch.sourceId ? byId.get(touch.sourceId) : undefined;
+    if (!ad) continue;
+    await prisma.metaAttributionTouch.updateMany({
+      where: { id: touch.id, organizationId, adAccountId: null },
+      data: { adAccountId: accountId, ...ad },
+    });
+    if (touch.opportunityId) await queueLeadSubmitted(organizationId, touch.opportunityId);
+  }
 }
 
 /**
@@ -57,4 +126,6 @@ export async function linkAttributionToOpportunity(
     where: { conversationId, opportunityId: null },
     data: { opportunityId },
   });
+  const touch = await prisma.metaAttributionTouch.findFirst({ where: { conversationId, opportunityId }, select: { organizationId: true } });
+  if (touch) await queueLeadSubmitted(touch.organizationId, opportunityId);
 }

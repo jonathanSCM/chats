@@ -5,6 +5,7 @@ import { renewExpiringGoogleCalendarWatches } from "@/server/services/google-cal
 import { prisma } from "@/server/db/client";
 import { emitSettledMeetingTranscripts } from "@/server/integrations/domain-events";
 import { sweepLeadSla } from "@/server/services/lead-assignment";
+import { findOrgsNeedingCopies } from "@/server/services/member-copies";
 import { isMarketingEnabled } from "@/lib/features";
 import { isGoogleAdsConfigured } from "@/server/services/google-ads";
 import { isRateDue } from "@/server/services/exchange-rate";
@@ -118,6 +119,14 @@ async function enqueueJointAvailabilityChecks(): Promise<void> {
   }
 }
 
+/** Copias de las reuniones en el calendario de cada miembro: solo se encola lo que tiene algo pendiente. */
+async function enqueueMemberCopies(): Promise<void> {
+  const minute = new Date().toISOString().slice(0, 16);
+  for (const organizationId of await findOrgsNeedingCopies()) {
+    await enqueue({ type: "member_copies_sync", payload: { organizationId }, uniqueKey: `member-copies-${organizationId}-${minute}` });
+  }
+}
+
 /**
  * Latido de la cola. Lo invoca una Scheduled Task de Coolify cada minuto:
  *
@@ -168,6 +177,10 @@ export async function POST(req: NextRequest) {
 
   await enqueueJointAvailabilityChecks().catch((error) => {
     console.error("[cron] Error encolando la revisión de reuniones conjuntas:", error);
+  });
+
+  await enqueueMemberCopies().catch((error) => {
+    console.error("[cron] Error encolando las copias de reuniones para el equipo:", error);
   });
 
   await syncExchangeRatesIfDue().catch((error) => {

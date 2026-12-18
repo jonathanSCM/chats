@@ -15,6 +15,8 @@ import { handleExchangeRateSync } from "./handlers/exchange-rate-sync";
 import { handleMeetingSummary } from "./handlers/meeting-summary";
 import { handleJointBookingTimeout } from "./handlers/joint-booking-timeout";
 import { handleJointAvailabilityCheck } from "./handlers/joint-availability-check";
+import { handleMemberCopiesSync } from "./handlers/member-copies-sync";
+import { handleMeetingConference, markMeetingConferenceFailed } from "./handlers/meeting-conference";
 import { handleIntegrationWebhookDelivery, markIntegrationDeliveryFailed } from "@/server/integrations/delivery";
 import { markBotReplyFailed } from "@/server/services/ai/qualification-bot";
 
@@ -42,10 +44,13 @@ const handlers: Record<string, JobHandler> = {
   meeting_summary: handleMeetingSummary,
   joint_booking_timeout: handleJointBookingTimeout,
   joint_availability_check: handleJointAvailabilityCheck,
+  member_copies_sync: handleMemberCopiesSync,
+  meeting_conference: handleMeetingConference,
   integration_webhook_delivery: handleIntegrationWebhookDelivery,
 };
 
 const onExhausted: Record<string, JobExhaustedHandler> = {
+  meeting_conference: markMeetingConferenceFailed,
   download_media: markMediaFailed,
   bot_reply: markBotReplyFailed,
   meeting_bot_join: markMeetingBotJoinFailed,

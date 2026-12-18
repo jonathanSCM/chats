@@ -383,7 +383,7 @@ function describeCalendarError(error: unknown): string {
   return `${message.slice(0, 140)}${message.length > 140 ? "…" : ""}`;
 }
 
-async function sendAndSave(conversation: ConversationForBot, text: string): Promise<void> {
+export async function sendAndSave(conversation: ConversationForBot, text: string): Promise<void> {
   const { messageId } = await sendTextMessage({
     phoneNumberId: conversation.phoneNumberId,
     accessToken: decrypt(conversation.accessToken),
@@ -513,6 +513,15 @@ export async function finishPendingBooking(conversationId: string, slot: Date): 
  * conversation.ts, que intercepta los ids "day:"/"slot:" antes de
  * encolar el turno normal del bot.
  */
+async function legacyCalendarUser(conversation: ConversationForBot): Promise<string | null> {
+  if (conversation.assignedToId) return conversation.assignedToId;
+  if (!conversation.contact?.id) return null;
+  const opportunity = await prisma.opportunity.findFirst({ where: { organizationId: conversation.organizationId,
+    contactId: conversation.contact.id, archivedAt: null, wonAt: null, lostAt: null },
+    orderBy: { createdAt: "desc" }, select: { assignedToId: true } });
+  return opportunity?.assignedToId ?? null;
+}
+
 export async function sendDayList(conversationId: string): Promise<void> {
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
@@ -520,7 +529,7 @@ export async function sendDayList(conversationId: string): Promise<void> {
   const joint = await getJointAvailability(conversation.botId);
   if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint);
 
-  const days = await getAvailableDays(conversation.organizationId, 8);
+  const days = await getAvailableDays(conversation.organizationId, 8, 30, await legacyCalendarUser(conversation));
   if (days.length === 0) {
     await sendAndSave(
       conversation,
@@ -546,7 +555,7 @@ export async function sendHourList(conversationId: string, dateKey: string): Pro
   const joint = await getJointAvailability(conversation.botId);
   if (joint.status !== "disabled") return offerJointHours(bookingChannel(conversation), joint, dateKey);
 
-  const slots = await getAvailableSlots(conversation.organizationId, 8, 30, dateKey);
+  const slots = await getAvailableSlots(conversation.organizationId, 8, 30, dateKey, await legacyCalendarUser(conversation));
   if (slots.length === 0) {
     // Puede pasar: alguien más tomó el último hueco de ese día entre que se
     // ofreció la lista de días y que el cliente tocó una opción.
@@ -599,16 +608,18 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
   }
 
   // Entre que se ofreció esta franja (sendHourList, turnos atrás) y que el
-  // cliente la eligió ahora, otro lead pudo haber tomado el mismo horario
-  // -- se re-chequea justo acá, no solo al armar la lista. No se bloquea
-  // la creación (no hay forma de "desdecir" la lista que ya se mandó): se
-  // crea igual, pero marcada bien visible para que un vendedor la resuelva
-  // a mano en vez de quedar un choque silencioso en el calendario.
+  // cliente la eligió ahora, otro lead pudo haber tomado el mismo horario.
+  // Se comprueba de nuevo antes de crear la reunión.
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: conversation.organizationId },
     select: { name: true, bookingDurationMinutes: true },
   });
-  const conflict = await hasSchedulingConflict(conversation.organizationId, slotDate, org.bookingDurationMinutes);
+  const conflict = await hasSchedulingConflict(conversation.organizationId, slotDate, org.bookingDurationMinutes, undefined, await legacyCalendarUser(conversation));
+  if (conflict) {
+    await sendAndSave(conversation, "Ese horario ya no está disponible. Te muestro otras opciones.");
+    await sendDayList(conversationId);
+    return;
+  }
   const label = formatSlotLabel(slotDate, conversation.timezone);
 
   const title = `Reunión de diagnóstico — ${conversation.contact?.fullName || conversation.contact?.phone || "Lead"}`;
@@ -679,9 +690,7 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
       status: "SCHEDULED",
       botEnabled: false, // el asistente es opcional: nadie lo pidió al agendar por WhatsApp
       notes: [
-        conflict
-          ? "⚠️ Posible choque de horario: otra reunión ya ocupaba esta franja cuando se confirmó. Revisar y reagendar si hace falta. Agendada automáticamente por el bot de calificación."
-          : "Agendada automáticamente por el bot de calificación.",
+        "Agendada automáticamente por el bot de calificación.",
         syncError ? `⚠️ No se pudo sincronizar con Google Calendar: ${syncError} Agrégala a mano al calendario.` : null,
       ]
         .filter(Boolean)
@@ -696,11 +705,9 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
     organizationId: conversation.organizationId,
     assignedToId: conversation.assignedToId,
     customerLabel: conversation.customerName || conversation.customerPhone,
-    preview: conflict
-      ? `⚠️ El bot agendó una reunión para ${label}, pero choca con otra — revisar`
-      : syncError
-        ? `⚠️ El bot agendó una reunión para ${label}, pero NO llegó a Google Calendar (${syncError})`
-        : `📅 El bot agendó una reunión para ${label} — falta el link de Meet`,
+    preview: syncError
+      ? `⚠️ El bot agendó una reunión para ${label}, pero NO llegó a Google Calendar (${syncError})`
+      : `📅 El bot agendó una reunión para ${label}`,
   }).catch((error) => console.error("[bot] Error notificando reunión agendada:", error));
 }
 

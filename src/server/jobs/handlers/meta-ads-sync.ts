@@ -4,6 +4,9 @@ import { prisma } from "@/server/db/client";
 import { syncAdAccountSpend, extendAccessToken, getAdAccountInfo } from "@/server/services/meta-ads";
 import { getPlatformSettings } from "@/server/services/platform-settings";
 import { isMarketingEnabled } from "@/lib/features";
+import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
+import { reconcileMetaAttribution } from "@/server/services/meta-attribution";
+import { syncMetaAdAssets } from "@/server/services/meta-ad-assets";
 
 export const metaAdsSyncPayload = z.object({
   organizationId: z.string(),
@@ -66,7 +69,7 @@ export async function runMetaAdsSync(rawPayload: unknown): Promise<MetaAdsSyncRe
 
   const info = await getAdAccountInfo(org.metaAdAccountId, accessToken);
   if (info?.currency) {
-    await prisma.organization.update({ where: { id: organizationId }, data: { metaAdCurrency: info.currency } });
+    await prisma.organization.updateMany({ where: { id: organizationId, metaAdAccountId: org.metaAdAccountId }, data: { metaAdCurrency: info.currency } });
   }
 
   let rows: number;
@@ -85,8 +88,13 @@ export async function runMetaAdsSync(rawPayload: unknown): Promise<MetaAdsSyncRe
     throw error;
   }
 
-  await prisma.organization.update({
-    where: { id: organizationId },
+  const accountId = normalizeMetaAdAccountId(org.metaAdAccountId);
+  if (accountId) {
+    await syncMetaAdAssets(organizationId, accountId, accessToken);
+    await reconcileMetaAttribution(organizationId, accountId);
+  }
+  await prisma.organization.updateMany({
+    where: { id: organizationId, metaAdAccountId: org.metaAdAccountId },
     data: { metaAdsLastSyncedAt: new Date() },
   });
   return { status: "ok", rows };

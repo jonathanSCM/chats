@@ -19,6 +19,11 @@ interface Metrics {
   oportunidades: number;
   leadsCalificados: number;
   propuestas: number;
+  reuniones: number;
+  conversacionesMeta: number | null;
+  costoPorReunion: number | null;
+  costoPorVenta: number | null;
+  costoPorConversacionMeta: number | null;
   ganadas: number;
   costoPorConversacion: number | null;
   costoPorOportunidad: number | null;
@@ -54,6 +59,8 @@ interface MarketingData {
   funnel: FunnelStep[];
   metrics: Metrics;
   breakdown: BreakdownRow[];
+  assets: Array<{ kind: string; externalId: string; name: string; effectiveStatus: string | null; campaignId: string | null; adsetId: string | null }>;
+  actionResults: Record<string, number>;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -110,6 +117,9 @@ export function MarketingClient({
   const [campaignId, setCampaignId] = useState("");
   const [adsetId, setAdsetId] = useState("");
   const [adId, setAdId] = useState("");
+  const [assetKind, setAssetKind] = useState("campaign");
+  const [assetPage, setAssetPage] = useState(0);
+  const [resultType, setResultType] = useState("");
   const [data, setData] = useState<MarketingData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,6 +152,9 @@ export function MarketingClient({
 
   const { money, moneyPrecise } = makeFormatters(data?.currency ?? null, locale);
   const m = (v: number | null) => (v === null ? "—" : moneyPrecise.format(v));
+  const resultTypes = Object.keys(data?.actionResults ?? {}).sort();
+  const selectedResultType = resultTypes.includes(resultType) ? resultType : resultTypes[0] ?? "";
+  const selectedResultCount = data?.actionResults[selectedResultType] ?? 0;
 
   const anyFilter = from || to || vendorId || source || service || city || campaignId || adsetId || adId;
 
@@ -255,6 +268,13 @@ export function MarketingClient({
           </div>
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat label={t("Reuniones agendadas")} value={String(data.metrics.reuniones)} />
+            <Stat label={t("Costo / reunión")} value={m(data.metrics.costoPorReunion)} />
+            <Stat label={t("Costo / venta")} value={m(data.metrics.costoPorVenta)} />
+            <Stat label={t("Costo / conversación Meta")} value={m(data.metrics.costoPorConversacionMeta)} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label={t("Costo / conversación")} value={m(data.metrics.costoPorConversacion)} />
             <Stat label={t("Costo / oportunidad")} value={m(data.metrics.costoPorOportunidad)} />
             <Stat label={t("Costo / lead calificado")} value={m(data.metrics.costoPorLeadCalificado)} />
@@ -293,6 +313,44 @@ export function MarketingClient({
                 );
               })}
             </div>
+          </Card>
+
+          <Card>
+            <CardTitle className="mb-1 text-sm">{t("Resultados informados por Meta")}</CardTitle>
+            <CardDescription className="mb-3">{t("Selecciona el tipo de acción para calcular su costo en el período.")}</CardDescription>
+            <Select value={selectedResultType} onChange={(e) => setResultType(e.target.value)} className="mb-3 max-w-lg">
+              {resultTypes.length === 0 && <option value="">—</option>}
+              {resultTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+            </Select>
+            <div className="grid grid-cols-2 gap-3">
+              <Stat label={t("Resultados")} value={selectedResultType ? selectedResultCount.toLocaleString(locale) : "—"} />
+              <Stat label={t("Costo por resultado")} value={m(selectedResultCount > 0 ? data.metrics.spend / selectedResultCount : null)} />
+            </div>
+          </Card>
+
+          <Card>
+            <CardTitle className="mb-1 text-sm">{t("Estado de activos de Meta")}</CardTitle>
+            <CardDescription className="mb-3">{t("Último estado sincronizado de toda la cuenta.")}</CardDescription>
+            <Select value={assetKind} onChange={(e) => { setAssetKind(e.target.value); setAssetPage(0); }} className="mb-3 max-w-sm">
+              <option value="campaign">{t("Campañas")}</option>
+              <option value="adset">{t("Conjuntos")}</option>
+              <option value="ad">{t("Anuncios")}</option>
+            </Select>
+            {(() => {
+              const rows = data.assets.filter((a) => a.kind === assetKind);
+              return <>
+                <Table><Thead><tr><Th>{t("Nombre")}</Th><Th>ID</Th><Th>{t("Estado")}</Th></tr></Thead>
+                  <tbody>{rows.slice(assetPage * 50, (assetPage + 1) * 50).map((a) =>
+                    <Tr key={a.externalId}><Td>{a.name}</Td><Td>{a.externalId}</Td><Td>{a.effectiveStatus ?? "—"}</Td></Tr>
+                  )}</tbody>
+                </Table>
+                <div className="mt-3 flex items-center gap-3 text-xs">
+                  <button disabled={assetPage === 0} onClick={() => setAssetPage((p) => p - 1)} className="text-accent disabled:opacity-40">{t("Anterior")}</button>
+                  <span>{rows.length ? assetPage + 1 : 0} / {Math.ceil(rows.length / 50)}</span>
+                  <button disabled={(assetPage + 1) * 50 >= rows.length} onClick={() => setAssetPage((p) => p + 1)} className="text-accent disabled:opacity-40">{t("Siguiente")}</button>
+                </div>
+              </>;
+            })()}
           </Card>
 
           <Card>

@@ -7,6 +7,7 @@ import { cancelUserMeetEvent, createUserMeetEvent } from "@/server/services/goog
 import type { InteractiveListRow } from "@/server/services/whatsapp";
 import { zoneLabel } from "@/lib/timezone";
 import { classifyEmailReply } from "@/lib/booking-reply";
+import { queueMeetingConference } from "@/server/services/meeting-conference";
 
 /**
  * Agendamiento conjunto por WhatsApp (números con equipo de reunión): ofrece solo horarios en común, pide el correo del
@@ -183,7 +184,7 @@ async function offerAlternatives(channel: BookingChannel, availability: Availabl
 }
 
 type Outcome =
-  | { kind: "booked"; meetingUrl: string | null; zone: string }
+  | { kind: "booked"; meetingUrl: string | null; zone: string; meetingId: string }
   | { kind: "already" }
   | { kind: "retry"; availability: JointAvailability }
   | { kind: "failed"; reason: string };
@@ -235,7 +236,9 @@ export async function bookJointSlot(channel: BookingChannel, slot: Date, leadEma
           description,
           scheduledAt: slot,
           durationMinutes,
-          attendeeEmails: guests,
+          // Solo el cliente recibe la invitación por correo; el equipo queda en la cita ya aceptada y sin avisos.
+          attendeeEmails: leadEmail ? [leadEmail] : [],
+          silentAttendeeEmails: members.map((m) => m.googleEmail).filter((email) => email !== leadEmail),
           generateMeetLink: true,
           requireDestination: true,
           timeZone: zone,
@@ -245,8 +248,9 @@ export async function bookJointSlot(channel: BookingChannel, slot: Date, leadEma
         return { kind: "failed", reason: "Google Calendar no dejó crear el evento." };
       }
 
+      let meetingId: string;
       try {
-        await prisma.meeting.create({
+        const meeting = await prisma.meeting.create({
           data: {
             organizationId: channel.organizationId,
             opportunityId,
@@ -263,12 +267,13 @@ export async function bookJointSlot(channel: BookingChannel, slot: Date, leadEma
             notes: "Agendada automáticamente por el bot (reunión conjunta).",
           },
         });
+        meetingId = meeting.id;
       } catch (error) {
         // Sin registro en el CRM no debe quedar un evento suelto en el calendario.
         await cancelUserMeetEvent({ userId: ownerUserId, eventId: event.eventId, calendarId: event.calendarId }).catch(() => {});
         throw error;
       }
-      return { kind: "booked", meetingUrl: event.meetingUrl, zone };
+      return { kind: "booked", meetingUrl: event.meetingUrl, zone, meetingId };
     },
     { maxWait: 30_000, timeout: 60_000 },
   ).catch((error): Outcome => {
@@ -290,6 +295,10 @@ export async function bookJointSlot(channel: BookingChannel, slot: Date, leadEma
     await channel.say("No pude confirmar la reunión en este momento 🙏 Alguien del equipo te escribe para dejarla lista.");
     await channel.handOff(`No se pudo agendar el ${f.full(slot)}: ${outcome.reason}`);
     return;
+  }
+  if (!outcome.meetingUrl) {
+    await queueMeetingConference(outcome.meetingId, channel.conversationId).catch((error) =>
+      console.error("[joint-booking] No se pudo programar la recuperación del enlace:", error));
   }
   await channel.say(
     [

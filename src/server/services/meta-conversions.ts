@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db/client";
 import { decrypt } from "@/lib/crypto";
 import { GRAPH_API_VERSION } from "@/server/services/whatsapp";
+import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
 
 /**
  * Le avisa a Meta qué pasó DESPUÉS de que un lead escribió por un anuncio
@@ -60,7 +61,7 @@ export async function getOrCreateDataset(params: {
 export async function sendConversionEvent(params: {
   datasetId: string;
   accessToken: string;
-  eventName: "Purchase" | "QualifiedLead";
+  eventName: "Purchase" | "QualifiedLead" | "LeadSubmitted";
   eventId: string;
   ctwaClid: string;
   /** Meta lo exige para eventos business_messaging/whatsapp -- confirmado
@@ -114,6 +115,7 @@ function testEventCode(): string | undefined {
 interface ResolvedAttribution {
   ctwaClid: string;
   botId: string;
+  datasetId: string | null;
   connection: { wabaId: string; accessToken: string; metaDatasetId: string | null };
 }
 
@@ -132,8 +134,20 @@ async function resolveAttributionAndConnection(params: {
   organizationId: string;
   contactPhone: string;
 }): Promise<ResolvedAttribution | null> {
+  const org = await prisma.organization.findUnique({
+    where: { id: params.organizationId },
+    select: { metaAdAccountId: true, metaConversionDatasetId: true, metaConversionWabaId: true, metaConversionDestinationRequired: true },
+  });
+  const accountId = normalizeMetaAdAccountId(org?.metaAdAccountId);
+  if (!org || (org.metaConversionDestinationRequired && (!accountId || !org.metaConversionDatasetId || !org.metaConversionWabaId))) return null;
   const touch = await prisma.metaAttributionTouch.findFirst({
-    where: { opportunityId: params.opportunityId },
+    where: {
+      organizationId: params.organizationId,
+      opportunityId: params.opportunityId,
+      ...(org.metaConversionDestinationRequired ? { adAccountId: { in: [accountId!, `act_${accountId}`] } } : {}),
+      ctwaClid: { not: null },
+      conversationId: { not: null },
+    },
     orderBy: { capturedAt: "asc" },
     select: { ctwaClid: true, conversationId: true },
   });
@@ -142,43 +156,54 @@ async function resolveAttributionAndConnection(params: {
   let botId = touch?.conversationId
     ? (await prisma.conversation.findUnique({ where: { id: touch.conversationId }, select: { botId: true } }))?.botId
     : undefined;
-
-  if (!ctwaClid || !botId) {
+  if ((!ctwaClid || !botId) && !org.metaConversionDestinationRequired) {
     const conversation = await prisma.conversation.findFirst({
-      where: {
-        customerPhone: params.contactPhone,
-        adReferral: true,
-        bot: { organizationId: params.organizationId },
-      },
-      orderBy: { startedAt: "asc" },
-      select: { adReferralData: true, botId: true },
+      where: { customerPhone: params.contactPhone, adReferral: true, bot: { organizationId: params.organizationId } },
+      orderBy: { startedAt: "asc" }, select: { adReferralData: true, botId: true },
     });
     ctwaClid = (conversation?.adReferralData as { ctwaClid?: string | null } | null)?.ctwaClid ?? null;
     botId = conversation?.botId;
   }
+
   if (!ctwaClid || !botId) return null;
 
   const connection = await prisma.whatsAppConnection.findUnique({
     where: { botId },
     select: { wabaId: true, accessToken: true, metaDatasetId: true },
   });
-  if (!connection?.wabaId) return null;
+  if (!connection?.wabaId || (org.metaConversionDestinationRequired && connection.wabaId !== org.metaConversionWabaId)) return null;
 
-  return { ctwaClid, botId, connection: { ...connection, wabaId: connection.wabaId } };
+  return { ctwaClid, botId, datasetId: org.metaConversionDestinationRequired ? org.metaConversionDatasetId : null, connection: { ...connection, wabaId: connection.wabaId } };
 }
 
-/** Dataset cacheado en la conexión, o lo crea la primera vez -- compartido por los dos eventos. */
-async function ensureDataset(
-  botId: string,
-  connection: { wabaId: string; accessToken: string; metaDatasetId: string | null },
-): Promise<{ datasetId: string; accessToken: string }> {
-  const accessToken = decrypt(connection.accessToken);
-  let datasetId = connection.metaDatasetId;
+async function conversionDestination(resolved: ResolvedAttribution): Promise<{ datasetId: string; accessToken: string }> {
+  const accessToken = decrypt(resolved.connection.accessToken);
+  let datasetId = resolved.datasetId ?? resolved.connection.metaDatasetId;
   if (!datasetId) {
-    datasetId = await getOrCreateDataset({ wabaId: connection.wabaId, accessToken });
-    await prisma.whatsAppConnection.update({ where: { botId }, data: { metaDatasetId: datasetId } });
+    datasetId = await getOrCreateDataset({ wabaId: resolved.connection.wabaId, accessToken });
+    await prisma.whatsAppConnection.update({ where: { botId: resolved.botId }, data: { metaDatasetId: datasetId } });
   }
   return { datasetId, accessToken };
+}
+
+/** Report a registered WhatsApp lead once, using its actual registration time. */
+export async function reportLeadSubmitted(opportunityId: string): Promise<void> {
+  const opportunity = await prisma.opportunity.findUnique({ where: { id: opportunityId },
+    select: { leadSubmittedEventSentAt: true, createdAt: true, organizationId: true, contact: { select: { phone: true } } } });
+  if (!opportunity || opportunity.leadSubmittedEventSentAt) return;
+  if (Date.now() - opportunity.createdAt.getTime() > 7 * 24 * 60 * 60 * 1000) return;
+  const org = await prisma.organization.findUnique({ where: { id: opportunity.organizationId },
+    select: { metaConversionDestinationRequired: true } });
+  if (!org?.metaConversionDestinationRequired) return;
+  const resolved = await resolveAttributionAndConnection({ opportunityId, organizationId: opportunity.organizationId,
+    contactPhone: opportunity.contact.phone });
+  if (!resolved?.datasetId) return;
+  const { datasetId, accessToken } = await conversionDestination(resolved);
+  await sendConversionEvent({ datasetId, accessToken, eventName: "LeadSubmitted",
+    eventId: `opportunity_${opportunityId}_lead_submitted_v1`, ctwaClid: resolved.ctwaClid,
+    wabaId: resolved.connection.wabaId, eventTime: opportunity.createdAt, testEventCode: testEventCode() });
+  await prisma.opportunity.updateMany({ where: { id: opportunityId, leadSubmittedEventSentAt: null },
+    data: { leadSubmittedEventSentAt: new Date() } });
 }
 
 /**
@@ -208,7 +233,7 @@ export async function reportOpportunityQualified(opportunityId: string): Promise
   if (!resolved) return;
 
   const eventId = `opportunity_${opportunityId}_qualified_v1`;
-  const { datasetId, accessToken } = await ensureDataset(resolved.botId, resolved.connection);
+  const { datasetId, accessToken } = await conversionDestination(resolved);
 
   await sendConversionEvent({
     datasetId,
@@ -248,12 +273,23 @@ export async function reportOpportunityWon(opportunityId: string): Promise<void>
       purchaseEventSentAt: true,
       estimatedValue: true,
       currency: true,
+      saleChannel: true,
+      saleValue: true,
+      saleCurrency: true,
+      saleConfirmedAt: true,
+      saleOccurredAt: true,
+      organization: { select: { metaConversionDestinationRequired: true } },
       organizationId: true,
       contact: { select: { phone: true } },
     },
   });
   if (!opportunity || opportunity.metaConversionSentAt || opportunity.purchaseEventSentAt) return;
-  if (!opportunity.estimatedValue || !opportunity.currency) return;
+  const confirmed = opportunity.organization.metaConversionDestinationRequired;
+  if (confirmed && (opportunity.saleChannel !== "WHATSAPP" || !opportunity.saleConfirmedAt || !opportunity.saleOccurredAt)) return;
+  if (confirmed && opportunity.saleOccurredAt && Date.now() - opportunity.saleOccurredAt.getTime() > 7 * 24 * 60 * 60 * 1000) return;
+  const value = confirmed ? opportunity.saleValue : opportunity.estimatedValue;
+  const currency = confirmed ? opportunity.saleCurrency : opportunity.currency;
+  if (!value || !currency) return;
 
   const resolved = await resolveAttributionAndConnection({
     opportunityId,
@@ -263,7 +299,7 @@ export async function reportOpportunityWon(opportunityId: string): Promise<void>
   if (!resolved) return;
 
   const eventId = `opportunity_${opportunityId}_purchase_v1`;
-  const { datasetId, accessToken } = await ensureDataset(resolved.botId, resolved.connection);
+  const { datasetId, accessToken } = await conversionDestination(resolved);
 
   await sendConversionEvent({
     datasetId,
@@ -272,8 +308,9 @@ export async function reportOpportunityWon(opportunityId: string): Promise<void>
     eventId,
     ctwaClid: resolved.ctwaClid,
     wabaId: resolved.connection.wabaId,
-    value: Number(opportunity.estimatedValue),
-    currency: opportunity.currency,
+    value: Number(value),
+    currency,
+    eventTime: confirmed ? opportunity.saleOccurredAt ?? undefined : undefined,
     testEventCode: testEventCode(),
   });
 

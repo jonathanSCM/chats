@@ -1,6 +1,7 @@
 import { GRAPH_API_VERSION } from "@/server/services/whatsapp";
 import { adInsightsRange } from "@/lib/meta-ads-window";
 import { prisma } from "@/server/db/client";
+import { actionCounts, messagingConversationCount, normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
 
 /**
  * Resuelve el nombre real de un anuncio/campaña -- distinto de todo lo
@@ -166,6 +167,7 @@ interface AdAccountInsightsRow {
   cpc?: string;
   cpm?: string;
   frequency?: string;
+  actions?: Array<{ action_type?: string; value?: string }>;
 }
 
 interface AdAccountInsightsApiResponse {
@@ -199,7 +201,9 @@ export async function syncAdAccountSpend(
   // hace semanas); después alcanza con 7 (ver arriba). `datePreset` fuerza otra ventana.
   // IMPORTANTE: el rango termina HOY (zona horaria de la cuenta). Con `date_preset=last_7d`
   // Meta deja afuera el día en curso y una campaña creada hoy no aparecía hasta mañana.
-  const hasHistory = (await prisma.adSpendSnapshot.count({ where: { organizationId } })) > 0;
+  const accountId = normalizeMetaAdAccountId(adAccountId);
+  if (!accountId) throw new Error("Cuenta publicitaria inválida.");
+  const hasHistory = (await prisma.adSpendSnapshot.count({ where: { organizationId, adAccountId: accountId } })) > 0;
   const range = adInsightsRange(datePreset, hasHistory, accountTimeZone);
   let url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${adAccountId}/insights`);
   url.searchParams.set("level", "ad");
@@ -207,7 +211,7 @@ export async function syncAdAccountSpend(
   url.searchParams.set("time_range", JSON.stringify(range));
   url.searchParams.set(
     "fields",
-    "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,clicks,ctr,cpc,cpm,frequency",
+    "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,clicks,ctr,cpc,cpm,frequency,actions",
   );
   url.searchParams.set("access_token", accessToken);
   url.searchParams.set("limit", "500");
@@ -234,6 +238,9 @@ export async function syncAdAccountSpend(
         },
         create: {
           organizationId,
+          adAccountId: accountId,
+          messagingConversations: messagingConversationCount(row.actions),
+          actionMetrics: actionCounts(row.actions) ?? {},
           date: new Date(row.date_start),
           campaignId: row.campaign_id ?? "",
           campaignName: row.campaign_name ?? "",
@@ -251,6 +258,9 @@ export async function syncAdAccountSpend(
           frequency: row.frequency ?? null,
         },
         update: {
+          adAccountId: accountId,
+          messagingConversations: messagingConversationCount(row.actions),
+          actionMetrics: actionCounts(row.actions) ?? {},
           campaignId: row.campaign_id ?? "",
           campaignName: row.campaign_name ?? "",
           adsetId: row.adset_id ?? "",

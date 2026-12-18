@@ -4,6 +4,7 @@ import { audit } from "@/server/services/audit";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/server/db/client";
+import { queueMeetingConference } from "@/server/services/meeting-conference";
 import { requireSession } from "@/server/auth/guards";
 import { getOrgStages, defaultEntryStage } from "@/server/services/pipeline";
 import {
@@ -153,6 +154,9 @@ export async function createAdhocMeetingAction(
     },
   });
 
+  if (googleCalendarOwnerId && googleEventId && !meetingUrl && parsed.data.withGoogleMeet) {
+    await queueMeetingConference(meeting.id).catch((error) => console.error("[adhoc-meetings] No se pudo programar el enlace:", error));
+  }
   if (meetingUrl && botEnabled) {
     await scheduleMeetingBotJoin(meeting.id, scheduledAt);
   }

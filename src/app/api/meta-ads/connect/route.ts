@@ -53,6 +53,10 @@ export async function POST(req: NextRequest) {
 
     const only = accounts.length === 1 ? accounts[0] : null;
     const info = only ? await getAdAccountInfo(only.id, accessToken) : null;
+    const previous = await prisma.organization.findUniqueOrThrow({
+      where: { id: organizationId }, select: { metaAdAccountId: true },
+    });
+    const accountChanged = previous.metaAdAccountId !== (only?.id ?? null);
     await prisma.organization.update({
       where: { id: organizationId },
       data: {
@@ -63,6 +67,7 @@ export async function POST(req: NextRequest) {
         metaAdAccountName: only?.name ?? null,
         metaAdCurrency: info?.currency ?? null,
         metaAdsLastSyncedAt: null,
+        ...(accountChanged ? { metaConversionDatasetId: null, metaConversionWabaId: null, metaConversionDestinationRequired: true } : {}),
       },
     });
 

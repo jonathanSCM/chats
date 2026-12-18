@@ -127,6 +127,9 @@ model Organization {
   // (Fase 4). Null = esa organización no tiene Meta Ads conectado, se omite
   // del sync sin romper nada. Se carga a mano en /dashboard/organization.
   metaAdAccountId        String?
+  metaConversionDatasetId String?
+  metaConversionWabaId    String?
+  metaConversionDestinationRequired Boolean @default(false)
   metaAdAccountName      String?
   // Moneda de la cuenta publicitaria (BOB, USD...) tal como la informa Meta: el gasto de AdSpendSnapshot viene en esta moneda.
   metaAdCurrency         String?
@@ -158,6 +161,7 @@ model Organization {
   creditRequests         CreditRequest[]
   metaAttributionTouches MetaAttributionTouch[]
   adSpendSnapshots       AdSpendSnapshot[]
+  metaAdAssets           MetaAdAsset[]
   pipelineStages         PipelineStage[]
   services               Service[]
   memberships            OrganizationMembership[]
@@ -179,6 +183,7 @@ model Organization {
 model User {
   id                 String                   @id @default(cuid())
   email              String                   @unique
+  meetingCopies      MeetingMemberCopy[]
   passwordHash       String?
   name               String?
   // MEMBER, no OWNER: el default debe ser el rol menos privilegiado. Los dos
@@ -620,6 +625,9 @@ model AdSpendSnapshot {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   date         DateTime @db.Date
+  adAccountId  String?
+  messagingConversations Int?
+  actionMetrics          Json?
   campaignId   String
   campaignName String
   adsetId      String
@@ -643,6 +651,23 @@ model AdSpendSnapshot {
   @@unique([organizationId, adId, date])
   @@index([organizationId, date])
   @@map("ad_spend_snapshots")
+}
+
+// Latest state of each advertising object, including objects without spend.
+model MetaAdAsset {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  adAccountId    String
+  kind           String
+  externalId     String
+  name           String
+  effectiveStatus String?
+  campaignId     String?
+  adsetId        String?
+  syncedAt       DateTime @updatedAt
+
+  @@id([organizationId, adAccountId, kind, externalId])
+  @@map("meta_ad_assets")
 }
 
 // Suscripción de Web Push por dispositivo/navegador — un mismo vendedor
@@ -1059,6 +1084,12 @@ model Opportunity {
   // UUID nuevo en cada reintento -- así un reintento de la cola de jobs
   // nunca genera una segunda conversión del lado de Meta.
   qualifiedEventSentAt DateTime?
+  leadSubmittedEventSentAt DateTime?
+  saleChannel              String?
+  saleValue                Decimal? @db.Decimal(12, 2)
+  saleCurrency             String?
+  saleConfirmedAt          DateTime?
+  saleOccurredAt           DateTime?
   qualifiedEventId     String?
   purchaseEventSentAt  DateTime?
   purchaseEventId      String?
@@ -1589,4 +1620,24 @@ model GoogleAdsKeywordDay {
   @@unique([organizationId, customerId, adGroupId, criterionId, date])
   @@index([organizationId, customerId, date])
   @@map("google_ads_keyword_days")
+}
+
+// Qué tiene cada miembro en SU Google Calendar de cada reunión de su organización (ver services/member-copies.ts).
+// `eventId` null = no necesita copia (la organiza o ya es invitado). Sin relación con Meeting a propósito: si la reunión
+// se borra, la fila queda y sirve para borrar la copia en Google.
+model MeetingMemberCopy {
+  id             String   @id @default(cuid())
+  organizationId String
+  meetingId      String
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calendarId     String?
+  eventId        String?
+  hash           String?
+  syncedAt       DateTime
+
+  @@unique([meetingId, userId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("meeting_member_copies")
 }

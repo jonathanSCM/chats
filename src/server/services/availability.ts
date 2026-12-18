@@ -1,5 +1,6 @@
 import { prisma } from "@/server/db/client";
 import { getZonedParts, zonedTimeToUtc } from "@/lib/timezone";
+import { getUserBusy, hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
 
 const DAY_LABEL = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -54,6 +55,25 @@ async function loadBusyMeetings(
   });
 }
 
+async function calendarBusy(userId: string | null | undefined, from: Date, to: Date) {
+  if (!userId || !(await hasGoogleCalendarConnected(userId))) return [];
+  try {
+    return (await getUserBusy(userId, from, to)).busy;
+  } catch (error) {
+    console.warn("[availability] No se pudo consultar el calendario del vendedor:", error);
+    return null;
+  }
+}
+
+async function busyChecker(organizationId: string, from: Date, to: Date, userId?: string | null) {
+  const start = new Date(from.getTime() - 24 * 60 * 60 * 1000);
+  const [meetings, busy] = await Promise.all([loadBusyMeetings(organizationId, start, to), calendarBusy(userId, start, to)]);
+  if (busy === null) return null;
+  const crmOverlap = makeOverlapChecker(meetings);
+  return (date: Date, minutes: number) => crmOverlap(date, minutes) || busy.some((b) =>
+    date.getTime() < b.end && date.getTime() + minutes * 60_000 > b.start);
+}
+
 function makeOverlapChecker(busyMeetings: { scheduledAt: Date; durationMinutes: number }[]) {
   return function overlapsExisting(start: Date, durationMinutes: number): boolean {
     const end = start.getTime() + durationMinutes * 60_000;
@@ -85,6 +105,7 @@ export async function getAvailableSlots(
   count = 3,
   maxDaysAhead = 30,
   onlyDateKey?: string,
+  calendarUserId?: string | null,
 ): Promise<MeetingSlot[]> {
   const settings = await loadBookingSettings(organizationId);
   const { timezone: timeZone, bookingDays: days, bookingDurationMinutes: duration } = settings;
@@ -92,7 +113,8 @@ export async function getAvailableSlots(
   const earliestStart = new Date(now.getTime() + settings.bookingLeadHours * 60 * 60 * 1000);
   const searchLimit = new Date(now.getTime() + maxDaysAhead * 24 * 60 * 60 * 1000);
 
-  const overlapsExisting = makeOverlapChecker(await loadBusyMeetings(organizationId, now, searchLimit));
+  const overlapsExisting = await busyChecker(organizationId, now, searchLimit, calendarUserId);
+  if (!overlapsExisting) return [];
 
   const todayParts = getZonedParts(now, timeZone);
   // Ancla al mediodía local de hoy y avanza de a 24h reales -- alcanza para
@@ -135,6 +157,7 @@ export async function getAvailableDays(
   organizationId: string,
   count = 5,
   maxDaysAhead = 30,
+  calendarUserId?: string | null,
 ): Promise<AvailableDay[]> {
   const settings = await loadBookingSettings(organizationId);
   const { timezone: timeZone, bookingDays: days, bookingDurationMinutes: duration } = settings;
@@ -142,7 +165,8 @@ export async function getAvailableDays(
   const earliestStart = new Date(now.getTime() + settings.bookingLeadHours * 60 * 60 * 1000);
   const searchLimit = new Date(now.getTime() + maxDaysAhead * 24 * 60 * 60 * 1000);
 
-  const overlapsExisting = makeOverlapChecker(await loadBusyMeetings(organizationId, now, searchLimit));
+  const overlapsExisting = await busyChecker(organizationId, now, searchLimit, calendarUserId);
+  if (!overlapsExisting) return [];
 
   const todayParts = getZonedParts(now, timeZone);
   let dayAnchor = zonedTimeToUtc(todayParts.year, todayParts.month, todayParts.day, 12, 0, timeZone);
@@ -187,6 +211,7 @@ export async function hasSchedulingConflict(
   date: Date,
   durationMinutes: number,
   excludeMeetingId?: string,
+  calendarUserId?: string | null,
 ): Promise<boolean> {
   const end = date.getTime() + durationMinutes * 60_000;
   // Ventana generosa alrededor de `date` -- cualquier reunión que pueda
@@ -201,6 +226,8 @@ export async function hasSchedulingConflict(
     },
     select: { scheduledAt: true, durationMinutes: true },
   });
+  const busy = await calendarBusy(calendarUserId, new Date(date.getTime() - 60_000), new Date(end + 60_000));
+  if (busy === null || busy.some((b) => date.getTime() < b.end && end > b.start)) return true;
   return nearby.some((m) => {
     const busyStart = m.scheduledAt.getTime();
     const busyEnd = busyStart + m.durationMinutes * 60_000;

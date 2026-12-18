@@ -17,8 +17,7 @@ import { googleMapsUrl, sendInteractiveListMessage, sendTextMessage, type Intera
 import { notifyNewMessage } from "@/server/services/push";
 import { enqueue, enqueueOrReschedule, runJobsSoon } from "@/server/jobs";
 import { decrypt } from "@/lib/crypto";
-import { resolveAdInfo } from "@/server/services/meta-ads";
-import { recordAttributionTouch } from "@/server/services/meta-attribution";
+import { enrichMetaReferral, recordAttributionTouch } from "@/server/services/meta-attribution";
 import { getAvailableSlots } from "@/server/services/availability";
 import { sendHourList, confirmMeetingSlot, handleBookingEmailReply } from "@/server/services/ai/qualification-bot";
 import { getZonedParts } from "@/lib/timezone";
@@ -84,7 +83,7 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
     inbound.customerName,
     inbound.fromAd,
     inbound.adReferral,
-    inbound.fromAd ? decrypt(connection.accessToken) : null,
+    connection.bot.organizationId,
   );
 
   // Mensaje sin contenido real (ver whatsapp.ts: tipos que Meta no nos deja
@@ -405,8 +404,7 @@ async function findOrCreateConversation(
   customerName?: string | null,
   fromAd?: boolean,
   adReferral?: AdReferralInfo | null,
-  /** Access token de la conexión de WhatsApp que recibió el mensaje -- se reusa para resolver el anuncio, ver meta-ads.ts. */
-  accessToken?: string | null,
+  organizationId?: string,
 ): Promise<string> {
   // El webhook de WhatsApp nunca manda el nombre del anuncio/campaña, solo
   // su ID (`sourceId`) -- se resuelve acá contra la Marketing API (ver
@@ -415,8 +413,8 @@ async function findOrCreateConversation(
   // anuncio esto se termine descartando sin usar -- más simple que
   // duplicar la misma llamada en las dos ramas de abajo.
   const enrichedAdReferral =
-    fromAd && adReferral?.sourceId && accessToken
-      ? { ...adReferral, ...((await resolveAdInfo(adReferral.sourceId, accessToken)) ?? {}) }
+    fromAd && adReferral && organizationId
+      ? await enrichMetaReferral(organizationId, adReferral)
       : adReferral;
 
   // Un mismo contacto es SIEMPRE el mismo chat en la bandeja, sin importar
@@ -456,17 +454,14 @@ async function findOrCreateConversation(
             : {}),
         },
       });
-      if (fromAd && !existing.adReferral && enrichedAdReferral && existing.contactId) {
-        const bot = await prisma.bot.findUnique({ where: { id: existing.botId }, select: { organizationId: true } });
-        if (bot) {
-          await recordAttributionTouch({
-            organizationId: bot.organizationId,
-            contactId: existing.contactId,
-            conversationId: existing.id,
-            adReferral: enrichedAdReferral,
-          });
-        }
-      }
+    }
+    if (fromAd && enrichedAdReferral && existing.contactId && organizationId) {
+      await recordAttributionTouch({
+        organizationId,
+        contactId: existing.contactId,
+        conversationId: existing.id,
+        adReferral: enrichedAdReferral,
+      });
     }
     return existing.id;
   }

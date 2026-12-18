@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Horarios en común: cada persona con su conexión, todos sus calendarios, y nada de horarios si falta alguien. */
-const m = vi.hoisted(() => ({ team: vi.fn(), members: vi.fn(), accounts: vi.fn(), availability: vi.fn(), list: vi.fn(), freebusy: vi.fn() }));
+const m = vi.hoisted(() => ({ team: vi.fn(), members: vi.fn(), accounts: vi.fn(), availability: vi.fn(), list: vi.fn(), freebusy: vi.fn(), meetings: vi.fn() }));
 
 vi.mock("@/server/db/client", () => ({
   prisma: {
@@ -9,6 +9,7 @@ vi.mock("@/server/db/client", () => ({
     organizationMembership: { findMany: m.members },
     googleCalendarAccount: { findMany: m.accounts, findUnique: ({ where }: { where: { userId: string } }) => ({ id: where.userId, userId: where.userId, refreshToken: where.userId, accessToken: "a", tokenExpiresAt: new Date() }), update: vi.fn() },
     userAvailability: { findMany: m.availability },
+    meeting: { findMany: m.meetings },
   },
 }));
 vi.mock("googleapis", () => ({
@@ -38,6 +39,7 @@ const answer = (args: Query, busy: Record<string, { start: string; end: string }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.meetings.mockResolvedValue([]);
   process.env.GOOGLE_CALENDAR_CLIENT_ID = "id";
   process.env.GOOGLE_CALENDAR_CLIENT_SECRET = "secret";
   m.team.mockResolvedValue({
@@ -52,6 +54,11 @@ beforeEach(() => {
 });
 
 describe("getJointAvailability", () => {
+  it("descuenta las reuniones del CRM aunque aún no estén en Google", async () => {
+    m.meetings.mockResolvedValue([{ scheduledAt: new Date("2026-11-30T14:00:00Z"), durationMinutes: 30 }]);
+    const res = await getJointAvailability("bot", NOW);
+    expect(res.status === "ok" && res.slots.map((s) => s.toISOString())).toEqual(["2026-11-30T14:45:00.000Z", "2026-11-30T15:30:00.000Z"]);
+  });
   it("consulta todos los calendarios de cada persona con su conexión y resta lo ocupado", async () => {
     m.freebusy.mockImplementation(async (_who: string, args: Query) =>
       answer(args, { "ivan-otro": [{ start: "2026-11-30T14:00:00Z", end: "2026-11-30T14:30:00Z" }] }),
@@ -63,6 +70,19 @@ describe("getJointAvailability", () => {
       ["mariana", ["mariana-primary", "mariana-otro"]],
       ["ivan", ["ivan-primary", "ivan-otro"]],
     ]);
+  });
+
+  it("con una sola persona (quien organiza) revisa todos SUS calendarios y no ofrece lo que tiene ocupado", async () => {
+    m.team.mockResolvedValue({
+      enabled: true, ownerUserId: "mariana", memberUserIds: [], durationMinutes: 30, bufferMinutes: 15, leadHours: 24, horizonDays: 4, minSlots: 3,
+      bot: { organizationId: "org" },
+    });
+    m.freebusy.mockImplementation(async (_who: string, args: Query) =>
+      answer(args, { "mariana-otro": [{ start: "2026-11-30T14:00:00Z", end: "2026-11-30T14:30:00Z" }] }),
+    );
+    const res = await getJointAvailability("bot", NOW);
+    expect(res.status === "ok" && res.slots.map((s) => s.toISOString())).toEqual(["2026-11-30T14:45:00.000Z", "2026-11-30T15:30:00.000Z"]);
+    expect(m.freebusy).toHaveBeenCalledTimes(1);
   });
 
   it("más de 50 calendarios se consultan en tandas", async () => {

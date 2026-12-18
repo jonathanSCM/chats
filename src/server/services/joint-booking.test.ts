@@ -123,7 +123,8 @@ describe("correo del lead", () => {
     expect(m.contact.mock.calls[0][0].data).toEqual({ email: "ana@empresa.pe" });
     expect(m.createEvent.mock.calls[0][0]).toMatchObject({
       userId: "mariana",
-      attendeeEmails: ["ivan@x.com", "ana@empresa.pe"],
+      attendeeEmails: ["ana@empresa.pe"],
+      silentAttendeeEmails: ["ivan@x.com"],
       generateMeetLink: true,
       requireDestination: true,
     });
@@ -136,7 +137,8 @@ describe("correo del lead", () => {
   it("si no quiere darlo se agenda igual y el enlace le llega por WhatsApp", async () => {
     const c = channel();
     await answerPendingEmail(c, SLOT, "sin correo, gracias");
-    expect(m.createEvent.mock.calls[0][0].attendeeEmails).toEqual(["ivan@x.com"]);
+    expect(m.createEvent.mock.calls[0][0].attendeeEmails).toEqual([]);
+    expect(m.createEvent.mock.calls[0][0].silentAttendeeEmails).toEqual(["ivan@x.com"]);
     expect(said(c)).toContain("https://meet.google.com/abc");
     expect(said(c)).not.toContain("invitación a");
   });

@@ -18,6 +18,7 @@ import {
   isGoogleMeetEnabled,
 } from "@/server/services/google-calendar";
 import { createUserMeetEvent, hasGoogleCalendarConnected } from "@/server/services/google-calendar-user";
+import { queueMeetingConference } from "@/server/services/meeting-conference";
 import { scheduleMeetingBotJoin, cancelMeetingBotJoin, stopMeetingBot } from "@/server/services/meeting-bot";
 import { cancelCalendarEvent, rescheduleCalendarEvent } from "@/server/services/meeting-calendar";
 import { recordMeetingEvent } from "@/server/services/meeting-timeline";
@@ -184,6 +185,39 @@ const fieldSchema = z.discriminatedUnion("field", [
   // que cualquiera lo tome). Cualquier otro valor debe ser un userId real.
   z.object({ field: z.literal("assignedToId"), value: z.string().max(60) }),
 ]);
+
+export async function confirmOpportunitySaleAction(opportunityId: string, channel: string, amount: string, currency: string, occurredAt: string): Promise<ActionState> {
+  const { organizationId, userId, isAdmin } = await requireOrg();
+  const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { metaConversionDestinationRequired: true } });
+  if (!org?.metaConversionDestinationRequired) return { error: "Configura primero el destino de conversiones." };
+  const parsed = z.object({ channel: z.enum(["WHATSAPP", "OTHER"]), amount: z.coerce.number().positive().max(9999999999),
+    currency: z.enum(["PEN", "BOB", "USD"]), occurredAt: z.string().datetime() }).safeParse({ channel, amount, currency, occurredAt });
+  if (!parsed.success) return { error: "Indica el canal, importe y moneda de la venta." };
+  if (new Date(parsed.data.occurredAt).getTime() > Date.now()) return { error: "La fecha de venta no puede ser futura." };
+  const opportunity = await prisma.opportunity.findUnique({ where: { id: opportunityId }, include: { stage: true } });
+  if (!opportunity || opportunity.organizationId !== organizationId || !canEditOpportunity(opportunity, userId, isAdmin)) {
+    return { error: "Cliente no disponible para edición." };
+  }
+  if (opportunity.stage.role !== "WON") return { error: "Marca primero la oportunidad como ganada." };
+  if (opportunity.saleConfirmedAt || opportunity.purchaseEventSentAt || opportunity.metaConversionSentAt) {
+    return { error: "La venta ya fue confirmada o reportada." };
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.opportunity.updateMany({ where: { id: opportunityId, saleConfirmedAt: null, stage: { role: "WON" } },
+      data: { saleChannel: parsed.data.channel, saleValue: parsed.data.amount, saleCurrency: parsed.data.currency,
+        saleConfirmedAt: new Date(), saleOccurredAt: new Date(parsed.data.occurredAt) } });
+    if (result.count && parsed.data.channel === "WHATSAPP") {
+      await tx.job.create({ data: { type: "meta_conversion_event", payload: { opportunityId, eventName: "Purchase" },
+        uniqueKey: `meta-confirmed-purchase-${opportunityId}` } });
+    }
+    return result;
+  });
+  if (!updated.count) return { error: "La venta ya fue confirmada o cambió de etapa." };
+  await audit({ entityType: "Opportunity", entityId: opportunityId, action: "sale_confirmed", userId, organizationId,
+    after: { channel: parsed.data.channel, value: parsed.data.amount, currency: parsed.data.currency } });
+  revalidatePath(PATH);
+  return { error: null, message: "Venta confirmada." };
+}
 
 export async function updateOpportunityFieldAction(
   opportunityId: string,
@@ -574,6 +608,9 @@ export async function createMeetingAction(
     },
   });
 
+  if (googleCalendarOwnerId && googleEventId && !meetingUrl && parsed.data.withGoogleMeet) {
+    await queueMeetingConference(meeting.id).catch((error) => console.error("[crm] No se pudo programar el enlace:", error));
+  }
   if (meetingUrl && botEnabled) {
     await scheduleMeetingBotJoin(meeting.id, scheduledAt);
   }

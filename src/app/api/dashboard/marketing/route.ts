@@ -3,6 +3,7 @@ import { auth } from "@/server/auth";
 import { prisma } from "@/server/db/client";
 import { getOrgStages, openStages, wonStage, type PipelineStage } from "@/server/services/pipeline";
 import { isMarketingEnabled } from "@/lib/features";
+import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
 
 /**
  * Funnel de marketing + métricas de negocio de Fase 4 (Dashboard Meta Ads).
@@ -35,8 +36,10 @@ export async function GET(req: NextRequest) {
 
   const orgInfo = await prisma.organization.findUnique({
     where: { id: organizationId },
-    select: { metaAdCurrency: true },
+    select: { metaAdCurrency: true, metaAdAccountId: true },
   });
+  const activeAccountId = normalizeMetaAdAccountId(orgInfo?.metaAdAccountId);
+  if (!activeAccountId) return NextResponse.json({ error: "No hay cuenta publicitaria activa" }, { status: 404 });
   const adCurrency = orgInfo?.metaAdCurrency ?? null;
   // Sin tipo de cambio: ingresos y valor de pipeline solo suman oportunidades en la moneda de la cuenta publicitaria.
   const sameCurrency = (c: string) => !adCurrency || c === adCurrency;
@@ -45,6 +48,7 @@ export async function GET(req: NextRequest) {
   const spendRows = await prisma.adSpendSnapshot.findMany({
     where: {
       organizationId,
+      adAccountId: activeAccountId,
       ...(dateRange ? { date: dateRange } : {}),
       ...(campaignId ? { campaignId } : {}),
       ...(adsetId ? { adsetId } : {}),
@@ -61,10 +65,19 @@ export async function GET(req: NextRequest) {
       reach: true,
       impressions: true,
       clicks: true,
+      messagingConversations: true,
+      actionMetrics: true,
     },
   });
 
   const spendTotal = spendRows.reduce((sum, r) => sum + Number(r.spend), 0);
+  const actionResults: Record<string, number> = {};
+  for (const row of spendRows) {
+    if (!row.actionMetrics || typeof row.actionMetrics !== "object" || Array.isArray(row.actionMetrics)) continue;
+    for (const [type, count] of Object.entries(row.actionMetrics)) {
+      if (typeof count === "number" && Number.isFinite(count) && count >= 0) actionResults[type] = (actionResults[type] ?? 0) + count;
+    }
+  }
   const reachTotal = spendRows.reduce((sum, r) => sum + r.reach, 0);
 
   const spendByAd = new Map<
@@ -92,6 +105,7 @@ export async function GET(req: NextRequest) {
   const touches = await prisma.metaAttributionTouch.findMany({
     where: {
       organizationId,
+      adAccountId: { in: [activeAccountId, `act_${activeAccountId}`] },
       ...(dateRange ? { capturedAt: dateRange } : {}),
       ...(campaignId ? { campaignId } : {}),
       ...(adsetId ? { adsetId } : {}),
@@ -147,6 +161,8 @@ export async function GET(req: NextRequest) {
       lostAt: true,
       estimatedValue: true,
       currency: true,
+      saleValue: true,
+      saleCurrency: true,
       qualifiedEventSentAt: true,
       proposalSentAt: true,
     },
@@ -161,9 +177,7 @@ export async function GET(req: NextRequest) {
     : [];
 
   const reachedByOpportunity = new Map<string, Set<string>>();
-  const auditedIds = new Set<string>();
   for (const ev of stageEvents) {
-    auditedIds.add(ev.entityId);
     const afterId = resolveHistoricalStageId(ev.after);
     if (!afterId) continue;
     const set = reachedByOpportunity.get(ev.entityId) ?? new Set<string>();
@@ -171,7 +185,6 @@ export async function GET(req: NextRequest) {
     reachedByOpportunity.set(ev.entityId, set);
   }
   for (const o of opportunities) {
-    if (auditedIds.has(o.id)) continue;
     const set = reachedByOpportunity.get(o.id) ?? new Set<string>();
     set.add(o.stageId);
     reachedByOpportunity.set(o.id, set);
@@ -206,8 +219,16 @@ export async function GET(req: NextRequest) {
 
   // ── Métricas de negocio ──────────────────────────────────────────────
   const oportunidades = opportunities.length;
-  const leadsCalificados = opportunities.filter((o) => o.qualifiedEventSentAt).length;
+  const entryStage = stages.find((s) => s.isDefaultEntry) ?? stages[0];
+  const qualifiedStages = new Set(stages.filter((s) => s.id !== entryStage?.id && (s.role === null || s.role === "WON")).map((s) => s.id));
+  const leadsCalificados = opportunities.filter((o) => o.qualifiedEventSentAt || [...(reachedByOpportunity.get(o.id) ?? [])].some((id) => qualifiedStages.has(id))).length;
   const propuestas = opportunities.filter((o) => o.proposalSentAt).length;
+  const reuniones = opportunityIds.length ? await prisma.meeting.count({
+    where: { organizationId, opportunityId: { in: opportunityIds }, isTeam: false,
+      status: { in: ["SCHEDULED", "CONFIRMED", "DONE"] } },
+  }) : 0;
+  const reportedMessaging = spendRows.filter((r) => r.messagingConversations !== null);
+  const conversacionesMeta = reportedMessaging.length ? reportedMessaging.reduce((sum, r) => sum + (r.messagingConversations ?? 0), 0) : null;
   const ganadas = opportunities.filter((o) => o.wonAt);
   const abiertas = opportunities.filter((o) => !o.wonAt && !o.lostAt);
 
@@ -215,10 +236,10 @@ export async function GET(req: NextRequest) {
     .filter((o) => sameCurrency(o.currency))
     .reduce((sum, o) => sum + Number(o.estimatedValue ?? 0), 0);
   const ingresoGanado = ganadas
-    .filter((o) => sameCurrency(o.currency))
-    .reduce((sum, o) => sum + Number(o.estimatedValue ?? 0), 0);
+    .filter((o) => sameCurrency(o.saleCurrency ?? o.currency))
+    .reduce((sum, o) => sum + Number(o.saleValue ?? o.estimatedValue ?? 0), 0);
   const otherCurrencyOpportunities = opportunities.filter(
-    (o) => o.estimatedValue !== null && !sameCurrency(o.currency),
+    (o) => (o.saleValue !== null || o.estimatedValue !== null) && !sameCurrency(o.saleCurrency ?? o.currency),
   ).length;
 
   const metrics = {
@@ -227,6 +248,11 @@ export async function GET(req: NextRequest) {
     oportunidades,
     leadsCalificados,
     propuestas,
+    reuniones,
+    conversacionesMeta,
+    costoPorReunion: reuniones > 0 ? spendTotal / reuniones : null,
+    costoPorVenta: ganadas.length > 0 ? spendTotal / ganadas.length : null,
+    costoPorConversacionMeta: conversacionesMeta ? spendTotal / conversacionesMeta : null,
     ganadas: ganadas.length,
     costoPorConversacion: conversacionesUnicas > 0 ? spendTotal / conversacionesUnicas : null,
     costoPorOportunidad: oportunidades > 0 ? spendTotal / oportunidades : null,
@@ -249,8 +275,8 @@ export async function GET(req: NextRequest) {
     leadsByAd.set(ad, (leadsByAd.get(ad) ?? 0) + 1);
     if (o.wonAt) {
       ganadosByAd.set(ad, (ganadosByAd.get(ad) ?? 0) + 1);
-      if (sameCurrency(o.currency)) {
-        ingresoByAd.set(ad, (ingresoByAd.get(ad) ?? 0) + Number(o.estimatedValue ?? 0));
+      if (sameCurrency(o.saleCurrency ?? o.currency)) {
+        ingresoByAd.set(ad, (ingresoByAd.get(ad) ?? 0) + Number(o.saleValue ?? o.estimatedValue ?? 0));
       }
     }
   }
@@ -280,5 +306,10 @@ export async function GET(req: NextRequest) {
     })
     .sort((a, b) => b.spend - a.spend);
 
-  return NextResponse.json({ funnel, metrics, breakdown, currency: adCurrency, otherCurrencyOpportunities });
+  const assets = await prisma.metaAdAsset.findMany({
+    where: { organizationId, adAccountId: activeAccountId },
+    select: { kind: true, externalId: true, name: true, effectiveStatus: true, campaignId: true, adsetId: true },
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+  });
+  return NextResponse.json({ funnel, metrics, breakdown, assets, actionResults, currency: adCurrency, otherCurrencyOpportunities });
 }

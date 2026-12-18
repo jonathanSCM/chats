@@ -445,7 +445,7 @@ export default async function OrganizationSettingsPage({
               <SettingRow
                 title={tr("Reuniones conjuntas")}
                 summary={meetingTeams.some((m) => m.enabled) ? tr("Activado") : tr("Desactivado")}
-                description={tr("Para un número de WhatsApp, ofrecer solo horarios en que varias personas estén libres a la vez. El bot ofrece esos horarios, pide el correo del lead (opcional) y crea la cita con enlace de Meet.")}
+                description={tr("Para un número de WhatsApp, ofrecer solo horarios libres según la agenda de Google de quien organiza y, si quieres, de más personas a la vez. El bot ofrece esos horarios, pide el correo del lead (opcional) y crea la cita con enlace de Meet.")}
               >
                 <div className="space-y-3">
                   {bots.map((bot) => {
@@ -596,6 +596,9 @@ export default async function OrganizationSettingsPage({
               description={tr("Conecta tu cuenta publicitaria con Facebook (solo lectura) para ver el gasto junto a tus ventas en Marketing — se sincroniza sola cada ~20h.")}
             >
               <MetaAdsConnect
+                key={`${org.metaAdAccountId}:${org.metaConversionDatasetId}:${org.metaConversionWabaId}`}
+                conversionDatasetId={org.metaConversionDatasetId}
+                conversionWabaId={org.metaConversionWabaId}
                 accountId={org.metaAdAccountId}
                 accountName={org.metaAdAccountName}
                 connected={Boolean(org.metaAdsAccessToken)}

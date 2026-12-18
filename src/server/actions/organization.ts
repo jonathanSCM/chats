@@ -260,7 +260,7 @@ export async function selectMetaAdAccountAction(adAccountId: string): Promise<Ac
 
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: session.user.organizationId },
-    select: { metaAdsAccessToken: true },
+    select: { metaAdsAccessToken: true, metaAdAccountId: true },
   });
   if (!org.metaAdsAccessToken) return { error: "Primero conectá con Facebook." };
 
@@ -286,6 +286,7 @@ export async function selectMetaAdAccountAction(adAccountId: string): Promise<Ac
     where: { id: session.user.organizationId },
     data: {
       metaAdAccountId: chosen.id,
+      ...(org.metaAdAccountId !== chosen.id ? { metaConversionDatasetId: null, metaConversionWabaId: null, metaConversionDestinationRequired: true } : {}),
       metaAdAccountName: chosen.name,
       metaAdCurrency: info?.currency ?? null,
       metaAdsLastSyncedAt: null,
@@ -309,6 +310,28 @@ export async function selectMetaAdAccountAction(adAccountId: string): Promise<Ac
  * "Sincronizar ahora": corre la misma consulta del cron, a pedido del dueño.
  * Pasa por Meta de verdad (Marketing API) y devuelve cuántas filas trajo.
  */
+export async function saveMetaConversionDestinationAction(datasetId: string, wabaId: string): Promise<ActionState> {
+  const session = await requireSession();
+  if (session.user.role !== "OWNER" || !session.user.organizationId) {
+    return { error: "Solo el dueño de la organización puede cambiar este dato" };
+  }
+  const dataset = datasetId.trim();
+  const waba = wabaId.trim();
+  if ((dataset || waba) && (!/^\d+$/.test(dataset) || !/^\d+$/.test(waba))) {
+    return { error: "Indica ambos identificadores numéricos o deja ambos vacíos." };
+  }
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: session.user.organizationId }, select: { metaAdAccountId: true },
+  });
+  if (dataset && !org.metaAdAccountId) return { error: "Primero conecta la cuenta publicitaria." };
+  await prisma.organization.update({
+    where: { id: session.user.organizationId },
+    data: { metaConversionDatasetId: dataset || null, metaConversionWabaId: waba || null, metaConversionDestinationRequired: true },
+  });
+  revalidatePath("/dashboard/organization");
+  return { error: null, message: "Destino de conversiones actualizado." };
+}
+
 export async function syncMetaAdsNowAction(): Promise<ActionState> {
   const session = await requireSession();
   if (session.user.role !== "OWNER" || !session.user.organizationId) {
@@ -361,6 +384,9 @@ export async function disconnectMetaAdsAction(): Promise<ActionState> {
       metaAdsTokenExpiresAt: null,
       metaAdsConnectedAt: null,
       metaAdAccountId: null,
+      metaConversionDatasetId: null,
+      metaConversionWabaId: null,
+      metaConversionDestinationRequired: true,
       metaAdAccountName: null,
       metaAdCurrency: null,
     },

@@ -10,6 +10,7 @@ import { isMarketingEnabled } from "@/lib/features";
 import { getT } from "@/lib/i18n/server";
 import { getGoogleAdsDashboardAccount } from "@/server/services/google-ads-dashboard";
 import { GoogleAdsClient } from "./_components/google-ads-client";
+import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
 
 const PLATFORMS = [
   { key: "meta", label: "Meta Ads" },
@@ -128,7 +129,7 @@ async function MetaMarketing({ organizationId, isOwner }: { organizationId: stri
       distinct: ["source"],
     }),
     prisma.adSpendSnapshot.findMany({
-      where: { organizationId },
+      where: { organizationId, adAccountId: normalizeMetaAdAccountId(org.metaAdAccountId) ?? "" },
       select: { campaignId: true, campaignName: true, adsetId: true, adsetName: true, adId: true, adName: true },
       distinct: ["adId"],
     }),

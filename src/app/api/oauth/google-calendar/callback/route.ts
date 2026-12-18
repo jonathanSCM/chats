@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/server/auth/guards";
 import { exchangeGoogleCalendarCode } from "@/server/services/google-calendar-user";
+import { enqueueMemberCopiesForUser } from "@/server/services/member-copies-trigger";
 
 const PROFILE_PATH = "/dashboard/ajustes";
 
@@ -31,6 +32,11 @@ export async function GET(req: NextRequest) {
     const message = e instanceof Error ? e.message : "error_desconocido";
     return redirectTo(`${PROFILE_PATH}?calendarError=${encodeURIComponent(message)}`);
   }
+
+  // Que las reuniones de sus organizaciones le aparezcan ya, sin esperar al próximo latido del cron.
+  await enqueueMemberCopiesForUser(session.user.id).catch((e) => {
+    console.warn("[calendar] No se pudo encolar la copia de reuniones tras conectar Google:", e);
+  });
 
   return redirectTo(`${PROFILE_PATH}?calendarConnected=1`);
 }

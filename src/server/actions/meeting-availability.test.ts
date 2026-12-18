@@ -50,8 +50,13 @@ describe("equipo de reunión", () => {
     expect(m.team).not.toHaveBeenCalled();
   });
 
-  it("activado exige al menos otra persona; los parámetros tienen límites", async () => {
-    expect((await saveMeetingTeamAction({ ...team, memberUserIds: ["mariana"] })).error).toMatch(/al menos otra persona/);
+  it("se puede activar solo con quien organiza (se revisa únicamente su agenda)", async () => {
+    m.count.mockResolvedValue(1);
+    expect((await saveMeetingTeamAction({ ...team, memberUserIds: [] })).error).toBeNull();
+    expect(m.team.mock.calls[0][0].create).toMatchObject({ ownerUserId: "mariana", memberUserIds: [] });
+  });
+
+  it("los parámetros tienen límites", async () => {
     expect((await saveMeetingTeamAction({ ...team, durationMinutes: 5 })).error).toMatch(/duración mínima/);
     expect((await saveMeetingTeamAction({ ...team, horizonDays: Number.NaN })).error).toBeTruthy();
     expect(m.team).not.toHaveBeenCalled();

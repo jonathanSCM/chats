@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Megaphone, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { loadFacebookSdk } from "@/lib/facebook-sdk";
-import { selectMetaAdAccountAction, disconnectMetaAdsAction, syncMetaAdsNowAction } from "@/server/actions/organization";
+import { selectMetaAdAccountAction, disconnectMetaAdsAction, syncMetaAdsNowAction, saveMetaConversionDestinationAction } from "@/server/actions/organization";
 import { useLocale, useT } from "@/lib/i18n/client";
 
 interface AdAccount {
@@ -21,6 +21,8 @@ export function MetaAdsConnect({
   needsReconnect,
   pendingAccounts,
   lastSyncedAt,
+  conversionDatasetId,
+  conversionWabaId,
 }: {
   accountName: string | null;
   accountId: string | null;
@@ -28,6 +30,8 @@ export function MetaAdsConnect({
   needsReconnect: boolean;
   pendingAccounts: AdAccount[];
   lastSyncedAt: string | null;
+  conversionDatasetId: string | null;
+  conversionWabaId: string | null;
 }) {
   const router = useRouter();
   const t = useT();
@@ -38,6 +42,8 @@ export function MetaAdsConnect({
   const [choices, setChoices] = useState<AdAccount[]>(pendingAccounts);
   const [chosenId, setChosenId] = useState(pendingAccounts[0]?.id ?? "");
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [datasetId, setDatasetId] = useState(conversionDatasetId ?? "");
+  const [wabaId, setWabaId] = useState(conversionWabaId ?? "");
 
   useEffect(() => {
     fetch("/api/whatsapp/embedded-signup-config")
@@ -171,6 +177,25 @@ export function MetaAdsConnect({
           <Button type="button" variant="secondary" onClick={handleDisconnect} disabled={busy}>
             {t("Desconectar")}
           </Button>
+        </div>
+      )}
+
+      {choices.length === 0 && connected && accountId && !needsReconnect && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">{t("Destino de conversiones")}</p>
+          <p className="text-xs text-ink-muted">{t("Confirma en Meta que el dataset corresponde a esta cuenta y al WABA antes de guardar. Sin ambos IDs no se enviarán conversiones.")}</p>
+          <Input value={datasetId} onChange={(e) => setDatasetId(e.target.value)} placeholder="Dataset ID" className="max-w-sm" />
+          <Input value={wabaId} onChange={(e) => setWabaId(e.target.value)} placeholder="WABA ID" className="max-w-sm" />
+          <Button type="button" variant="secondary" disabled={busy} onClick={async () => {
+            setStatus("saving");
+            setError(null);
+            try {
+              const result = await saveMetaConversionDestinationAction(datasetId, wabaId);
+              if (result.error) setError(result.error);
+              else { setSyncMessage(result.message ?? null); router.refresh(); }
+            } catch { setError("No se pudo guardar el destino."); }
+            finally { setStatus("idle"); }
+          }}>{t("Guardar destino")}</Button>
         </div>
       )}
 

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "ProShop CRM - Subtítulos de Meet",
+  "version": "1.4.1",
+  "description": "Lee los subtítulos en vivo de Google Meet (y opcionalmente graba el audio real para whisper.cpp) y los manda al CRM al terminar la reunión, o le avisa al asistente grabador para que entre él solo -- las dos opciones desde el mismo ícono. Se identifica solo con tu sesión del CRM, sin tokens a mano.",
+  "permissions": ["storage", "activeTab", "tabCapture", "offscreen"],
+  "host_permissions": [
+    "https://meet.google.com/*",
+    "https://chats.proshop.lat/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://chats.proshop.lat/dashboard/extension-authorize*"],
+      "js": ["authorize-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Subtítulos de Meet — ProShop CRM"
+  }
+}

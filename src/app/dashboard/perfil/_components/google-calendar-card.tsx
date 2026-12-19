@@ -95,7 +95,7 @@ function DestinationCalendar({
           }}
           className="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm text-ink disabled:opacity-50"
         >
-          <option value="">{t("Mi calendario principal")}</option>
+          {!id && <option value="" disabled>{t("Elige un calendario")}</option>}
           {missing && <option value={id ?? ""}>{name ?? id}</option>}
           {calendars.map((c) => (
             <option key={c.id} value={c.id}>

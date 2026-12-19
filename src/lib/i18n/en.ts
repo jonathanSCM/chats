@@ -456,4 +456,5 @@ export const en: Record<string, string> = {
   "Inicia sesión con tu cuenta del CRM y elige las organizaciones que quieres conectar. Solo aparecen las de las que eres dueño.": "Sign in with your CRM account and choose the organizations to connect. Only those you own appear.",
   "Pide algo como «¿qué oportunidades tengo en seguimiento?». El cliente consulta tu CRM; solo puede leer.": "Ask something like “what opportunities do I have in follow-up?”. The client queries your CRM; it can only read.",
   "El acceso dura 30 días. Para cortarlo, quita tu propiedad de la organización o pide que se revoque.": "Access lasts 30 days. To cut it off, remove your ownership of the organization or ask for it to be revoked.",
+  "Elige un calendario": "Choose a calendar",
 };

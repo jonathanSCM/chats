@@ -79,8 +79,9 @@ describe("permisos concedidos", () => {
 });
 
 describe("lista y elección del calendario", () => {
-  it("lista solo donde puede escribir, de todas las páginas y sin el principal", async () => {
+  it("lista solo donde puede escribir, de todas las páginas, con el principal bajo su identificador real", async () => {
     expect(await listWritableCalendars("u1")).toEqual([
+      { id: "yo@x.com", name: "Mi calendario principal (yo@x.com)" },
       { id: "otro@group", name: "Mi equipo" },
       { id: "proshop@group", name: "ProShop" },
     ]);

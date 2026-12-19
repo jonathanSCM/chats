@@ -169,8 +169,9 @@ export interface WritableCalendar {
 }
 
 /**
- * Calendarios de la cuenta conectada donde la persona puede escribir y que sirven de destino. El principal no se ofrece:
- * quien elige un destino quiere separar estas reuniones de su calendario general.
+ * Calendarios de la cuenta conectada donde la persona puede escribir y que sirven de destino. El principal también se
+ * ofrece, con su identificador real (el correo de la cuenta): así la elección queda guardada y las reuniones conjuntas
+ * la aceptan como destino.
  */
 export async function listWritableCalendars(userId: string): Promise<WritableCalendar[]> {
   const client = await getCalendarClientForUser(userId);
@@ -180,7 +181,9 @@ export async function listWritableCalendars(userId: string): Promise<WritableCal
   do {
     const page = await client.calendar.calendarList.list({ minAccessRole: "writer", pageToken, maxResults: 250 });
     for (const item of page.data.items ?? []) {
-      if (item.id && !item.primary && !item.deleted) out.push({ id: item.id, name: item.summaryOverride || item.summary || item.id });
+      if (!item.id || item.deleted) continue;
+      if (item.primary) out.push({ id: item.id, name: `Mi calendario principal${item.summary ? ` (${item.summary})` : ""}` });
+      else out.push({ id: item.id, name: item.summaryOverride || item.summary || item.id });
     }
     pageToken = page.data.nextPageToken ?? undefined;
   } while (pageToken);

@@ -447,4 +447,13 @@ export const en: Record<string, string> = {
   "Pega el token aquí": "Paste the token here",
   "Verificando con Meta…": "Verifying with Meta…",
   "Verificar y guardar": "Verify and save",
+  "Conectar Claude o ChatGPT (MCP)": "Connect Claude or ChatGPT (MCP)",
+  "Consulta oportunidades, reuniones, contactos, conversaciones y agenda desde tu asistente de IA. Solo lectura.": "Query opportunities, meetings, contacts, conversations and calendar from your AI assistant. Read-only.",
+  "Copiar": "Copy",
+  "Copiada": "Copied",
+  "En Claude o ChatGPT, agrega un conector o servidor MCP nuevo.": "In Claude or ChatGPT, add a new MCP connector or server.",
+  "Pega esta dirección.": "Paste this address.",
+  "Inicia sesión con tu cuenta del CRM y elige las organizaciones que quieres conectar. Solo aparecen las de las que eres dueño.": "Sign in with your CRM account and choose the organizations to connect. Only those you own appear.",
+  "Pide algo como «¿qué oportunidades tengo en seguimiento?». El cliente consulta tu CRM; solo puede leer.": "Ask something like “what opportunities do I have in follow-up?”. The client queries your CRM; it can only read.",
+  "El acceso dura 30 días. Para cortarlo, quita tu propiedad de la organización o pide que se revoque.": "Access lasts 30 days. To cut it off, remove your ownership of the organization or ask for it to be revoked.",
 };

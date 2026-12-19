@@ -22,6 +22,7 @@ import { ServicesList } from "./_components/services-list";
 import { BotAccessMatrix } from "./_components/bot-access-matrix";
 import { MetaAdsConnect } from "./_components/meta-ads-connect";
 import { MetaManualSetupForm } from "./_components/meta-manual-setup-form";
+import { McpConnectCard } from "./_components/mcp-connect-card";
 import { listAdAccounts } from "@/server/services/meta-ads";
 import { decrypt } from "@/lib/crypto";
 import { getPlatformSettings } from "@/server/services/platform-settings";
@@ -547,6 +548,10 @@ export default async function OrganizationSettingsPage({
             maxSubOrgs={org.maxSubOrgs}
           />
         </Card>
+      )}
+
+      {tab === "integraciones" && (
+        <McpConnectCard url={`${(process.env.NEXTAUTH_URL || "").replace(/\/$/, "")}/api/mcp`} />
       )}
 
       {tab === "integraciones" && (

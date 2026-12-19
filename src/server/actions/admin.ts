@@ -191,6 +191,33 @@ export async function toggleOrgLandingsAction(orgId: string, enabled: boolean): 
 }
 
 /**
+ * Habilita o apaga la configuración manual de Meta (token de sistema, portafolio, página) para una organización.
+ * Apagarla no borra nada: lo guardado sigue igual y solo se oculta el formulario.
+ */
+export async function toggleOrgMetaManualAction(orgId: string, enabled: boolean): Promise<ActionState> {
+  const session = await requireSuperadmin();
+
+  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { metaManualSetupEnabled: true } });
+  if (!org) return { error: "Organización no encontrada" };
+  if (org.metaManualSetupEnabled === enabled) return { error: null };
+
+  await prisma.organization.update({ where: { id: orgId }, data: { metaManualSetupEnabled: enabled } });
+  await audit({
+    entityType: "Organization",
+    entityId: orgId,
+    action: enabled ? "meta_manual_enabled" : "meta_manual_disabled",
+    userId: session.user.id,
+    organizationId: orgId,
+    before: { metaManualSetupEnabled: org.metaManualSetupEnabled },
+    after: { metaManualSetupEnabled: enabled },
+  });
+
+  revalidatePath(`/admin/organizations/${orgId}`);
+  revalidatePath("/dashboard/organization");
+  return { error: null };
+}
+
+/**
  * Borra solo la conexión de WhatsApp de un bot (token, phone_number_id,
  * waba_id) para poder volver a intentar Embedded Signup desde cero. No
  * toca la organización, el bot, sus conversaciones ni ningún otro dato.

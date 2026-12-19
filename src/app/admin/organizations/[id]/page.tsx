@@ -7,6 +7,7 @@ import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 import { SuspendToggle } from "./_components/suspend-toggle";
 import { JefeToggle } from "./_components/jefe-toggle";
 import { LandingsToggle } from "./_components/landings-toggle";
+import { MetaManualToggle } from "./_components/meta-manual-toggle";
 import { DisconnectWhatsAppButton } from "./_components/disconnect-whatsapp-button";
 import { PlanForm } from "./_components/plan-form";
 import { AiForm } from "./_components/ai-form";
@@ -449,6 +450,24 @@ export default async function AdminOrganizationDetailPage({
             </p>
           </div>
           <LandingsToggle orgId={org.id} enabled={org.landingsEnabled} />
+        </div>
+      </Card>
+
+      <Card className="mb-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="mb-1 flex items-center gap-2">
+              <CardTitle>Configuración manual de Meta</CardTitle>
+              <Badge tone={org.metaManualSetupEnabled ? "accent" : "neutral"}>
+                {org.metaManualSetupEnabled ? "Habilitado" : "No habilitado"}
+              </Badge>
+            </div>
+            <p className="text-sm text-ink-muted">
+              Permite que el dueño pegue la cuenta publicitaria, el portafolio, la página, el dataset, el WABA y un token de
+              sistema. El CRM verifica con Meta antes de guardar. Apagarlo no borra nada.
+            </p>
+          </div>
+          <MetaManualToggle orgId={org.id} enabled={org.metaManualSetupEnabled} />
         </div>
       </Card>
 

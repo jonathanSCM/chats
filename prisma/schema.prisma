@@ -130,6 +130,10 @@ model Organization {
   metaConversionDatasetId String?
   metaConversionWabaId    String?
   metaConversionDestinationRequired Boolean @default(false)
+  // Configuración manual de Meta (token de sistema, portafolio, página): la habilita el superadmin por organización.
+  metaManualSetupEnabled Boolean @default(false)
+  metaBusinessId         String?
+  metaPageId             String?
   metaAdAccountName      String?
   // Moneda de la cuenta publicitaria (BOB, USD...) tal como la informa Meta: el gasto de AdSpendSnapshot viene en esta moneda.
   metaAdCurrency         String?
@@ -1640,4 +1644,42 @@ model MeetingMemberCopy {
   @@index([organizationId])
   @@index([userId])
   @@map("meeting_member_copies")
+}
+
+// Acceso de clientes MCP (Claude, ChatGPT...) por OAuth. Los códigos y tokens se guardan solo como hash.
+model McpOAuthClient {
+  id           String   @id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  @@map("mcp_oauth_clients")
+}
+
+model McpOAuthCode {
+  id                String    @id // sha256 del código
+  clientId          String
+  userId            String
+  organizationIds   String[]
+  redirectUri       String
+  codeChallenge     String
+  expiresAt         DateTime
+  usedAt            DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@map("mcp_oauth_codes")
+}
+
+model McpOAuthToken {
+  id              String    @id // sha256 del token
+  clientId        String
+  userId          String
+  organizationIds String[]
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  lastUsedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([userId])
+  @@map("mcp_oauth_tokens")
 }

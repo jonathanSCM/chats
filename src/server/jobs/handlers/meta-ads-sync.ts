@@ -7,6 +7,7 @@ import { isMarketingEnabled } from "@/lib/features";
 import { normalizeMetaAdAccountId } from "@/lib/meta-ad-account";
 import { reconcileMetaAttribution } from "@/server/services/meta-attribution";
 import { syncMetaAdAssets } from "@/server/services/meta-ad-assets";
+import { associateLegacySpend } from "@/server/services/meta-legacy-history";
 
 export const metaAdsSyncPayload = z.object({
   organizationId: z.string(),
@@ -91,6 +92,7 @@ export async function runMetaAdsSync(rawPayload: unknown): Promise<MetaAdsSyncRe
   const accountId = normalizeMetaAdAccountId(org.metaAdAccountId);
   if (accountId) {
     await syncMetaAdAssets(organizationId, accountId, accessToken);
+    await associateLegacySpend(organizationId, accountId);
     await reconcileMetaAttribution(organizationId, accountId);
   }
   await prisma.organization.updateMany({

@@ -3,6 +3,12 @@
  * muestra el español. Las llaves {así} se conservan iguales: el test de i18n comprueba que coincidan con la clave.
  */
 export const en: Record<string, string> = {
+  "Histórico sin cuenta confirmada": "History without a confirmed account",
+  "Estos registros se conservan separados hasta confirmar su cuenta publicitaria. La moneda puede ser desconocida.": "These records remain separate until their ad account is confirmed. The currency may be unknown.",
+  "{count} registros de atribución siguen sin cuenta confirmada.": "{count} attribution records still have no confirmed account.",
+  "No se pudo cargar el histórico.": "The history could not be loaded.",
+  "No hay registros pendientes en este período.": "There are no pending records in this period.",
+  "Fecha": "Date",
   "Fecha y hora de venta": "Sale date and time",
   "Resultados": "Results",
   "Costo por resultado": "Cost per result",
@@ -429,4 +435,16 @@ export const en: Record<string, string> = {
   "Actualizado el {date}. Fuente:": "Updated on {date}. Source:",
   "oficial de Bolivia (DolarApi)": "official Bolivian rate (DolarApi)",
   "Usar otro valor (déjalo vacío para el automático)": "Use another value (leave empty for automatic)",
+  "Configuración manual de Meta": "Manual Meta setup",
+  "Pega los datos de la cuenta. El token de sistema se verifica con Meta y se guarda cifrado. No se vuelve a mostrar.": "Paste the account details. The system token is verified with Meta and stored encrypted. It is not shown again.",
+  "ID de la cuenta publicitaria": "Ad account ID",
+  "ID del portafolio (Business Portfolio)": "Business Portfolio ID",
+  "ID de la página de Facebook": "Facebook Page ID",
+  "Moneda esperada": "Expected currency",
+  "ID del dataset (CAPI)": "Dataset ID (CAPI)",
+  "ID del WABA": "WABA ID",
+  "Token de sistema": "System token",
+  "Pega el token aquí": "Paste the token here",
+  "Verificando con Meta…": "Verifying with Meta…",
+  "Verificar y guardar": "Verify and save",
 };

@@ -1727,6 +1727,22 @@ function DetailPanel({
             )}
           </Field>
 
+          <Field label="Decisor">
+            {editable ? (
+              <>
+                <EditableText
+                  value={row.authorityLevel}
+                  disabled={locked}
+                  onSave={(v) => save("authorityLevel", v)}
+                  placeholder="Quién toma la decisión y qué se confirmó"
+                />
+                <p className="text-xs text-ink-faint">Verifica si el contacto decide o participa en la decisión. Los registros anteriores pueden contener solo su cargo.</p>
+              </>
+            ) : (
+              <p className="text-sm text-ink">{row.authorityLevel || "—"}</p>
+            )}
+          </Field>
+
           <Field label="Última actualización">
             {editable ? (
               <EditableText

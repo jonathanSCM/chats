@@ -1,0 +1,115 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { prisma } from "@/server/db/client";
+import { decodeCursor, finishPage, keysetAfter } from "@/server/integrations/http";
+import { serializeOpportunity } from "@/server/integrations/serializers";
+import { meetingSummarySchema } from "@/lib/meeting-summary";
+import { registerCrmQueries } from "./consultas";
+import { orgNow, organizationField, pickOrganization, runInOrganization, type ToolArgs } from "./context";
+
+const pageInput = {
+  cursor: z.string().max(1000).optional(),
+  limit: z.number().int().min(1).max(50).default(20),
+};
+const idInput = { id: z.string().min(1).max(100) };
+const opportunitySelect = {
+  id: true, title: true, contactId: true, assignedToId: true, priority: true,
+  estimatedValue: true, currency: true, nextAction: true, nextActionAt: true,
+  aiMemory: true, needSummary: true, updatedAt: true, stage: { select: { label: true } },
+} as const;
+
+/** Registra cada herramienta con el campo de organización y la ejecuta dentro de la organización elegida. */
+export function toolRegistrar(server: McpServer, allowed: string[]) {
+  // Los argumentos los valida el SDK con inputSchema; aquí se tipan como any, igual que en el SDK.
+  return (name: string, config: { description: string; inputSchema: Record<string, z.ZodTypeAny>; annotations?: Record<string, unknown> },
+    handler: (args: ToolArgs) => Promise<unknown>) => {
+    server.registerTool(name, { ...config, inputSchema: { ...config.inputSchema, ...organizationField } } as never,
+      ((args: { organizacionId?: string } & Record<string, unknown>) => {
+        const picked = pickOrganization(allowed, args.organizacionId);
+        if (!picked.ok) return missing(picked.error);
+        return runInOrganization(picked.organizationId, () => handler(args));
+      }) as never);
+  };
+}
+
+function result(value: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }] };
+}
+
+function missing(message: string) {
+  return { isError: true, content: [{ type: "text" as const, text: message }] };
+}
+
+/** Herramientas de consulta del CRM para una organización. */
+export function createCrmMcpServer(allowedOrganizationIds: string[]) {
+  const server = new McpServer({ name: "proshop-crm", version: "1.0.0" });
+  const readOnly = { readOnlyHint: true };
+  const register = toolRegistrar(server, allowedOrganizationIds);
+
+  register("listar_oportunidades", {
+    description: "Lista oportunidades activas del CRM. Usa nextCursor para continuar.",
+    inputSchema: pageInput, annotations: readOnly,
+  }, async ({ cursor, limit }) => {
+    const rows = await prisma.opportunity.findMany({
+      where: { organizationId: orgNow(), archivedAt: null, ...keysetAfter("updatedAt", decodeCursor(cursor ?? null)) },
+      select: opportunitySelect, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: limit + 1,
+    });
+    const page = finishPage(rows, limit, (r) => r.updatedAt);
+    return result({ data: page.data.map(serializeOpportunity), nextCursor: page.nextCursor });
+  });
+
+  register("obtener_ficha_cliente", {
+    description: "Consulta una oportunidad y su cliente por el ID de oportunidad.",
+    inputSchema: idInput, annotations: readOnly,
+  }, async ({ id }) => {
+    const row = await prisma.opportunity.findFirst({
+      where: { id, organizationId: orgNow() },
+      select: { ...opportunitySelect, authorityLevel: true, contact: { select: { fullName: true, company: true } } },
+    });
+    if (!row) return missing("Oportunidad no encontrada.");
+    return result({ ...serializeOpportunity(row), cliente: row.contact, decisor: row.authorityLevel });
+  });
+
+  register("listar_reuniones", {
+    description: "Lista reuniones, opcionalmente de una oportunidad. Usa nextCursor para continuar.",
+    inputSchema: { ...pageInput, oportunidadId: z.string().min(1).max(100).optional() }, annotations: readOnly,
+  }, async ({ cursor, limit, oportunidadId }) => {
+    const rows = await prisma.meeting.findMany({
+      where: { organizationId: orgNow(), ...(oportunidadId ? { opportunityId: oportunidadId } : {}),
+        ...keysetAfter("updatedAt", decodeCursor(cursor ?? null)) },
+      select: { id: true, title: true, opportunityId: true, scheduledAt: true, status: true, updatedAt: true },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: limit + 1,
+    });
+    const page = finishPage(rows, limit, (r) => r.updatedAt);
+    return result({ data: page.data, nextCursor: page.nextCursor });
+  });
+
+  register("obtener_resumen_reunion", {
+    description: "Consulta el resumen guardado de una reunión.",
+    inputSchema: idInput, annotations: readOnly,
+  }, async ({ id }) => {
+    const row = await prisma.meeting.findFirst({
+      where: { id, organizationId: orgNow() }, select: { id: true, opportunityId: true, aiSummary: true, aiSummaryData: true, aiSummaryAt: true },
+    });
+    if (!row) return missing("Reunión no encontrada.");
+    return result(row);
+  });
+
+  register("proponer_actualizacion_decisor", {
+    description: "Compara el decisor del resumen con la ficha. Solo propone, no modifica la oportunidad.",
+    inputSchema: idInput, annotations: readOnly,
+  }, async ({ id }) => {
+    const row = await prisma.meeting.findFirst({
+      where: { id, organizationId: orgNow() },
+      select: { opportunityId: true, aiSummaryData: true, opportunity: { select: { authorityLevel: true } } },
+    });
+    if (!row?.opportunityId || !row.opportunity) return missing("Reunión sin oportunidad vinculada.");
+    const parsed = meetingSummarySchema.safeParse(row.aiSummaryData);
+    if (!parsed.success) return missing("La reunión no tiene un resumen estructurado.");
+    const proposed = parsed.data.informacionComercial.decisor?.trim() || null;
+    return result({ oportunidadId: row.opportunityId, actual: row.opportunity.authorityLevel,
+      propuesto: proposed, requiereAprobacion: Boolean(proposed && proposed !== row.opportunity.authorityLevel) });
+  });
+  registerCrmQueries(server, register);
+  return server;
+}

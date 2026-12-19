@@ -50,6 +50,7 @@ describe("buildProposals", () => {
     expect(byKey.need.changes.needSummary).toBe("Agenda automática Dolor: Pierden pacientes");
     expect(byKey.need.changes.needStatus).toBe("CONFIRMED");
     expect(byKey.budget.changes.budgetStatus).toBe("CONFIRMED");
+    expect(byKey.authority.changes.authorityLevel).toBe("Doctor Ríos");
     expect(byKey.nextAction.changes.nextAction).toBe("Enviar propuesta");
     expect(byKey.nextAction.changes.nextActionAt?.toISOString().slice(0, 10)).toBe("2026-10-16");
     expect(byKey.lastUpdate.changes.lastUpdate).toContain("[15/10 reunión] Marcela necesita automatizar la agenda.");
@@ -85,5 +86,11 @@ describe("buildProposals", () => {
       },
     };
     expect(buildProposals(blank, empty, meetingDate)).toEqual([]);
+  });
+
+  it("no reemplaza el decisor cuando la reunión no lo identifica", () => {
+    const withoutDecisor = { ...data, informacionComercial: { ...data.informacionComercial, decisor: null } };
+    const proposals = buildProposals(withoutDecisor, { ...empty, authorityLevel: "Ana, gerente" }, meetingDate);
+    expect(proposals.find((p) => p.key === "authority")).toBeUndefined();
   });
 });

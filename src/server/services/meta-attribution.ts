@@ -93,20 +93,21 @@ export async function reconcileMetaAttribution(organizationId: string, accountId
   });
   const ids = [...new Set(touches.flatMap((t) => t.sourceId ? [t.sourceId] : []))];
   if (!ids.length) return;
-  const ads = await prisma.adSpendSnapshot.findMany({
-    where: { organizationId, adAccountId: accountId, adId: { in: ids } },
-    distinct: ["adId"], orderBy: { date: "desc" },
-    select: { adId: true, adName: true, adsetId: true, adsetName: true, campaignId: true, campaignName: true },
+  const ads = await prisma.metaAdAsset.findMany({
+    where: { organizationId, adAccountId: accountId, kind: "ad", externalId: { in: ids } },
+    select: { externalId: true, name: true, adsetId: true, campaignId: true },
   });
-  const byId = new Map(ads.map((ad) => [ad.adId, ad]));
+  const byId = new Map(ads.map((ad) => [ad.externalId, ad]));
   for (const touch of touches) {
     const ad = touch.sourceId ? byId.get(touch.sourceId) : undefined;
     if (!ad) continue;
-    await prisma.metaAttributionTouch.updateMany({
+    const updated = await prisma.metaAttributionTouch.updateMany({
       where: { id: touch.id, organizationId, adAccountId: null },
-      data: { adAccountId: accountId, ...ad },
+      data: { adAccountId: accountId, adId: ad.externalId, adName: ad.name,
+        ...(ad.adsetId ? { adsetId: ad.adsetId } : {}),
+        ...(ad.campaignId ? { campaignId: ad.campaignId } : {}) },
     });
-    if (touch.opportunityId) await queueLeadSubmitted(organizationId, touch.opportunityId);
+    if (updated.count && touch.opportunityId) await queueLeadSubmitted(organizationId, touch.opportunityId);
   }
 }
 

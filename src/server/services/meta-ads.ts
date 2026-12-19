@@ -383,3 +383,48 @@ export async function getAdAccountInfo(
     return null;
   }
 }
+
+/**
+ * Comprueba con Meta los datos de una configuración manual antes de guardarla: que el token pueda leer la cuenta,
+ * que la cuenta pertenezca al portafolio indicado, que esté activa y que la moneda coincida. El token viaja en el
+ * encabezado, nunca en la URL, y no se devuelve ni se registra.
+ */
+export async function verifyManualMetaAccount(input: {
+  adAccountId: string;
+  accessToken: string;
+  businessId: string | null;
+  expectedCurrency: string | null;
+}): Promise<{ ok: true; name: string | null; currency: string | null; businessId: string | null } | { ok: false; error: string }> {
+  let body: {
+    name?: string;
+    currency?: string;
+    account_status?: number;
+    business?: { id?: string };
+    error?: { message?: string; code?: number };
+  };
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/act_${input.adAccountId}?fields=name,currency,account_status,business`,
+      { headers: { Authorization: `Bearer ${input.accessToken}` }, signal: AbortSignal.timeout(15_000) },
+    );
+    body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      console.warn(`[meta-ads] Verificación manual: Meta respondió ${res.status} (código ${body.error?.code ?? "?"}).`);
+      return { ok: false, error: "Meta no aceptó el token para esa cuenta publicitaria. Revisa el token y que tenga acceso a la cuenta." };
+    }
+  } catch {
+    return { ok: false, error: "No se pudo consultar Meta. Intenta de nuevo en un rato." };
+  }
+
+  const businessId = body.business?.id ?? null;
+  if (input.businessId && businessId !== input.businessId) {
+    return { ok: false, error: "La cuenta publicitaria no pertenece al portafolio indicado." };
+  }
+  if (body.account_status !== undefined && body.account_status !== 1) {
+    return { ok: false, error: "La cuenta publicitaria no está activa en Meta." };
+  }
+  if (input.expectedCurrency && body.currency !== input.expectedCurrency) {
+    return { ok: false, error: `La moneda de la cuenta es ${body.currency ?? "desconocida"}, no ${input.expectedCurrency}.` };
+  }
+  return { ok: true, name: body.name ?? null, currency: body.currency ?? null, businessId };
+}

@@ -6,6 +6,7 @@ import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, Thead, Th, Td, Tr } from "@/components/ui/table";
 import { Input, Select } from "@/components/ui/input";
 import { useLocale, useT } from "@/lib/i18n/client";
+import { LegacyHistory } from "./legacy-history";
 
 interface FunnelStep {
   stage: { id: string; label: string; color: string | null };
@@ -247,6 +248,7 @@ export function MarketingClient({
       </div>
 
       {error && <p className="text-sm text-danger">{t(error)}</p>}
+      <LegacyHistory key={`${from}:${to}`} from={from} to={to} />
       {!data && !error && (
         <p className="flex items-center justify-center gap-2 py-10 text-sm text-ink-muted">
           <Loader2 size={14} className="animate-spin" /> {t("Calculando…")}

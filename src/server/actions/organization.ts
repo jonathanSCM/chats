@@ -5,8 +5,8 @@ import { z } from "zod";
 import { prisma } from "@/server/db/client";
 import { requireSession } from "@/server/auth/guards";
 import { signOut } from "@/server/auth";
-import { decrypt } from "@/lib/crypto";
-import { getAdAccountInfo, listAdAccounts } from "@/server/services/meta-ads";
+import { decrypt, encrypt } from "@/lib/crypto";
+import { getAdAccountInfo, listAdAccounts, verifyManualMetaAccount } from "@/server/services/meta-ads";
 import { audit } from "@/server/services/audit";
 import { runMetaAdsSync } from "@/server/jobs/handlers/meta-ads-sync";
 import { getPlatformSettings } from "@/server/services/platform-settings";
@@ -330,6 +330,73 @@ export async function saveMetaConversionDestinationAction(datasetId: string, wab
   });
   revalidatePath("/dashboard/organization");
   return { error: null, message: "Destino de conversiones actualizado." };
+}
+
+/**
+ * Configuración manual de Meta (solo si el superadmin la habilitó para esta organización): el dueño pega la cuenta,
+ * el portafolio, la página, el dataset, el WABA y un token de sistema. Antes de guardar, Meta confirma que el token
+ * puede leer la cuenta, que pertenece al portafolio y que la moneda coincide. El token se guarda cifrado.
+ */
+export async function saveMetaManualSetupAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await requireSession();
+  if (session.user.role !== "OWNER" || !session.user.organizationId) {
+    return { error: "Solo el dueño de la organización puede cambiar este dato" };
+  }
+  const organizationId = session.user.organizationId;
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { metaManualSetupEnabled: true },
+  });
+  if (!org.metaManualSetupEnabled) return { error: "La configuración manual no está habilitada para esta organización." };
+
+  const field = (name: string) => String(formData.get(name) ?? "").trim();
+  const adAccountId = field("adAccountId").replace(/^act_/i, "");
+  const businessId = field("businessId");
+  const pageId = field("pageId");
+  const datasetId = field("datasetId");
+  const wabaId = field("wabaId");
+  const currency = field("currency").toUpperCase() || null;
+  const token = field("token");
+
+  if (!/^\d{6,20}$/.test(adAccountId)) return { error: "El ID de la cuenta publicitaria debe ser numérico." };
+  if (businessId && !/^\d{6,20}$/.test(businessId)) return { error: "El ID del portafolio debe ser numérico." };
+  if (pageId && !/^\d{6,20}$/.test(pageId)) return { error: "El ID de la página debe ser numérico." };
+  if ((datasetId || wabaId) && (!/^\d+$/.test(datasetId) || !/^\d+$/.test(wabaId))) {
+    return { error: "Indica el dataset y el WABA, ambos numéricos, o deja ambos vacíos." };
+  }
+  if (!token) return { error: "Pega el token de sistema." };
+  if (token.length > 1000) return { error: "El token es demasiado largo." };
+
+  const check = await verifyManualMetaAccount({ adAccountId, accessToken: token, businessId: businessId || null, expectedCurrency: currency });
+  if (!check.ok) return { error: check.error };
+
+  const data = {
+    metaAdAccountId: `act_${adAccountId}`,
+    metaAdAccountName: check.name,
+    metaAdCurrency: check.currency,
+    metaBusinessId: check.businessId,
+    metaPageId: pageId || null,
+    metaAdsAccessToken: encrypt(token),
+    // Los tokens de sistema no vencen como los de inicio de sesión: no se renuevan ni se marcan como caducados.
+    metaAdsTokenExpiresAt: null,
+    metaAdsConnectedAt: new Date(),
+    metaAdsLastSyncedAt: null,
+    metaConversionDatasetId: datasetId || null,
+    metaConversionWabaId: wabaId || null,
+    metaConversionDestinationRequired: true,
+  };
+  await prisma.organization.update({ where: { id: organizationId }, data });
+  // La auditoría no guarda el token: solo qué cuenta y qué portafolio quedaron configurados.
+  await audit({
+    entityType: "MetaAds",
+    entityId: organizationId,
+    action: "meta_manual_setup",
+    userId: session.user.id,
+    organizationId,
+    after: { adAccountId: data.metaAdAccountId, businessId: check.businessId, pageId: pageId || null, datasetId: datasetId || null, wabaId: wabaId || null },
+  });
+  revalidatePath("/dashboard/organization");
+  return { error: null, message: "Configuración de Meta guardada y verificada. Pulsa «Sincronizar ahora» para traer los datos." };
 }
 
 export async function syncMetaAdsNowAction(): Promise<ActionState> {

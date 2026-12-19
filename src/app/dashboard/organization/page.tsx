@@ -21,6 +21,7 @@ import { PipelineStagesList } from "./_components/pipeline-stages-list";
 import { ServicesList } from "./_components/services-list";
 import { BotAccessMatrix } from "./_components/bot-access-matrix";
 import { MetaAdsConnect } from "./_components/meta-ads-connect";
+import { MetaManualSetupForm } from "./_components/meta-manual-setup-form";
 import { listAdAccounts } from "@/server/services/meta-ads";
 import { decrypt } from "@/lib/crypto";
 import { getPlatformSettings } from "@/server/services/platform-settings";
@@ -606,6 +607,17 @@ export default async function OrganizationSettingsPage({
                 pendingAccounts={pendingAdAccounts}
                 lastSyncedAt={org.metaAdsLastSyncedAt?.toISOString() ?? null}
               />
+              {/* Solo si el superadmin habilitó la configuración manual para esta organización. */}
+              {org.metaManualSetupEnabled && (
+                <MetaManualSetupForm
+                  adAccountId={org.metaAdAccountId}
+                  businessId={org.metaBusinessId}
+                  pageId={org.metaPageId}
+                  datasetId={org.metaConversionDatasetId}
+                  wabaId={org.metaConversionWabaId}
+                  currency={org.metaAdCurrency}
+                />
+              )}
             </SettingRow>
           )}
 

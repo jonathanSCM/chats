@@ -8,7 +8,7 @@
 4. Sincronizar ahora. La primera sincronización de la cuenta recupera la ventana inicial configurada. Para períodos anteriores, utilizar la opción de reprocesamiento histórico disponible en el trabajo de sincronización.
 5. Comparar el período y la atribución con Ads Manager. Probar una conversación originada por un anuncio y comprobar la recepción en Events Manager antes de habilitar su uso para optimización.
 
-Cambiar de cuenta conserva las filas anteriores. El panel muestra la cuenta activa. Los registros antiguos sin cuenta identificada permanecen guardados y se incorporan al panel cuando la sincronización permite identificarlos. La atribución pendiente se completa cuando un anuncio coincide con los datos de la cuenta sincronizada.
+Cambiar de cuenta conserva las filas anteriores. El panel muestra la cuenta activa. La sincronización asocia registros antiguos cuando el inventario de Meta confirma que el anuncio pertenece a la cuenta. Los registros restantes pueden consultarse por separado en «Histórico sin cuenta confirmada». La atribución pendiente se completa cuando el anuncio coincide con el inventario de la cuenta sincronizada.
 
 Al cambiar de cuenta se borra la selección del destino de conversiones. Los eventos de esa organización requieren guardar el destino y coincidir con el WABA de la conversación. Las organizaciones que no cambien su configuración conservan el comportamiento anterior de conversiones.
 

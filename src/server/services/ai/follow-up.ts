@@ -181,6 +181,7 @@ Sobre "calidad_lead" (0-100, desglose de 7 criterios) y "probabilidad_cierre" (0
   empresa en marcha (0-20), dolor concreto (0-20), impacto del problema (0-15), decisor (0-15), capacidad
   de inversión (0-15), encaje con la empresa (0-10), urgencia (0-5).
 - Diferencia siempre CONFIRMADO (lo dijo el cliente) de INFERIDO (lo dedujiste) y DESCONOCIDO (no se sabe).
+- El decisor registrado puede contener un cargo antiguo. Un cargo por sí solo no confirma autoridad de compra.
   Nunca trates una afirmación del propio chatbot/vendedor como si el cliente la hubiera confirmado.
   DESCONOCIDO no es lo mismo que NEGATIVO: si nunca se habló de presupuesto, es "desconocido", no "no tiene".
 - Sé conservador con probabilidad_cierre: entusiasmo, respuestas rápidas o aceptar una reunión no bastan
@@ -196,6 +197,7 @@ interface OpportunityContext {
   stage: { label: string };
   serviceInterest: string | null;
   needSummary: string | null;
+  authorityLevel: string | null;
   lastUpdate: string | null;
   estimatedValue: unknown;
   nextContactAt: Date | null;
@@ -320,6 +322,7 @@ Registrada el: ${opportunity.createdAt.toISOString().slice(0, 10)}
 Servicio de interés: ${opportunity.serviceInterest ?? "(sin definir)"}
 Estado actual: ${opportunity.stage.label}
 Necesidad / contexto: ${opportunity.needSummary ?? opportunity.title}
+Decisor registrado: ${opportunity.authorityLevel || "(sin identificar)"}
 Valor estimado: ${opportunity.estimatedValue ? String(opportunity.estimatedValue) : "(sin cotizar)"}
 Última actualización del vendedor: ${opportunity.lastUpdate ?? "(sin registrar)"}
 Próximo contacto agendado: ${opportunity.nextContactAt?.toISOString().slice(0, 10) ?? "(ninguno)"}

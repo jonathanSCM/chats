@@ -360,7 +360,7 @@ async function ensureOpportunity(
       title: cleanAiText(result.a_que_se_dedica) || conversation.contact.fullName || "Lead calificado por el bot",
       needSummary,
       needStatus: "CONFIRMED",
-      authorityLevel: result.rol_contacto || conversation.contact.jobTitle || null,
+      // El cargo del contacto no confirma quién toma la decisión.
       aiMemory: result.memoria,
       aiMemoryUpdatedAt: new Date(),
       assignedToId: null,

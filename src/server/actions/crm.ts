@@ -169,6 +169,7 @@ const fieldSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("priority"), value: z.enum(["ALTA", "MEDIA", "BAJA"]) }),
   z.object({ field: z.literal("serviceInterest"), value: z.string().max(160) }),
   z.object({ field: z.literal("needSummary"), value: z.string().max(5000) }),
+  z.object({ field: z.literal("authorityLevel"), value: z.string().trim().max(1000) }),
   z.object({ field: z.literal("lastUpdate"), value: z.string().max(5000) }),
   z.object({ field: z.literal("nextContactAt"), value: z.string() }),
   z.object({ field: z.literal("nextAction"), value: z.string().max(300) }),

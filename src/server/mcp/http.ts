@@ -2,8 +2,12 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createCrmMcpServer } from "./crm";
 
 /** Cada petición usa una instancia independiente del servidor MCP, con las organizaciones autorizadas para ella. */
-export async function serveCrmMcp(allowedOrganizationIds: string[], req: Request): Promise<Response> {
-  const server = createCrmMcpServer(allowedOrganizationIds);
+export async function serveCrmMcp(
+  allowedOrganizationIds: string[],
+  req: Request,
+  session?: { userId: string; clientId: string; acciones: boolean },
+): Promise<Response> {
+  const server = createCrmMcpServer(allowedOrganizationIds, session);
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   try {
     await server.connect(transport);

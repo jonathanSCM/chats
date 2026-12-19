@@ -67,6 +67,17 @@ export default async function McpAuthorizePage({ searchParams }: { searchParams:
             ))}
           </fieldset>
 
+          <label className="flex items-start gap-3 rounded-md border border-border px-3 py-2 text-sm">
+            <input type="checkbox" name="acciones" value="1" className="mt-1" />
+            <span>
+              <strong className="text-ink">Permitir acciones</strong>
+              <span className="block text-ink-muted">
+                Reprogramar y cancelar citas, y enviar mensajes a tus clientes. Cada acción muestra antes lo que va a hacer y
+                necesita tu confirmación. Los mensajes quedan marcados como enviados por el asistente.
+              </span>
+            </span>
+          </label>
+
           {error && <p className="text-sm text-danger">{error}</p>}
 
           <div className="flex gap-2">

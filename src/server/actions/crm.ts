@@ -21,6 +21,7 @@ import { createUserMeetEvent, hasGoogleCalendarConnected } from "@/server/servic
 import { queueMeetingConference } from "@/server/services/meeting-conference";
 import { scheduleMeetingBotJoin, cancelMeetingBotJoin, stopMeetingBot } from "@/server/services/meeting-bot";
 import { cancelCalendarEvent, rescheduleCalendarEvent } from "@/server/services/meeting-calendar";
+import { cancelMeetingFor } from "@/server/services/meeting-actions";
 import { recordMeetingEvent } from "@/server/services/meeting-timeline";
 import { requestMeetingSummaryPdf } from "@/server/services/meeting-transcript";
 import { generateMeetingSummary } from "@/server/services/meeting-summary";
@@ -834,36 +835,8 @@ export async function updateMeetingAction(meetingId: string, formData: FormData)
 /** Cancela la reunión (no la borra) — si tiene evento de Calendar, lo cancela y avisa a los invitados. */
 export async function cancelMeetingAction(meetingId: string): Promise<ActionState> {
   const { organizationId, userId, isAdmin } = await requireOrg();
-
-  const meeting = await prisma.meeting.findUnique({
-    where: { id: meetingId },
-    include: { opportunity: { select: { assignedToId: true } } },
-  });
-  if (!meeting || meeting.organizationId !== organizationId) {
-    return { error: "Reunión no encontrada" };
-  }
-  if (meeting.opportunity && !canEditOpportunity(meeting.opportunity, userId, isAdmin)) {
-    return { error: "Este cliente está asignado a otro vendedor." };
-  }
-
-  const synced = await cancelCalendarEvent(meeting);
-  if (synced.error) return { error: synced.error };
-
-  await cancelMeetingBotJoin(meetingId);
-  await prisma.meeting.update({ where: { id: meetingId }, data: { status: "CANCELED" } });
-  if (meeting.status !== "CANCELED") {
-    await recordMeetingEvent({ opportunityId: meeting.opportunityId }, { kind: "canceled", scheduledAt: meeting.scheduledAt });
-  }
-  await audit({
-    entityType: "Meeting",
-    entityId: meetingId,
-    action: "cancel",
-    userId,
-    organizationId,
-    before: { status: meeting.status, scheduledAt: meeting.scheduledAt.toISOString(), opportunityId: meeting.opportunityId },
-    after: { status: "CANCELED", scheduledAt: meeting.scheduledAt.toISOString(), opportunityId: meeting.opportunityId },
-  });
-
+  const result = await cancelMeetingFor({ organizationId, userId, isAdmin }, meetingId);
+  if (result.error) return { error: result.error };
   revalidatePath(PATH);
   return { error: null, message: "Reunión cancelada." };
 }

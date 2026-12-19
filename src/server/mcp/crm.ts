@@ -5,7 +5,8 @@ import { decodeCursor, finishPage, keysetAfter } from "@/server/integrations/htt
 import { serializeOpportunity } from "@/server/integrations/serializers";
 import { meetingSummarySchema } from "@/lib/meeting-summary";
 import { registerCrmQueries } from "./consultas";
-import { orgNow, organizationField, pickOrganization, runInOrganization, type ToolArgs } from "./context";
+import { orgNow, organizationField, pickOrganization, runInContext, type CallContext, type ToolArgs } from "./context";
+import { registerAccionesTools } from "./acciones";
 
 const pageInput = {
   cursor: z.string().max(1000).optional(),
@@ -19,7 +20,7 @@ const opportunitySelect = {
 } as const;
 
 /** Registra cada herramienta con el campo de organización y la ejecuta dentro de la organización elegida. */
-export function toolRegistrar(server: McpServer, allowed: string[]) {
+export function toolRegistrar(server: McpServer, allowed: string[], session: Omit<CallContext, "organizationId">) {
   // Los argumentos los valida el SDK con inputSchema; aquí se tipan como any, igual que en el SDK.
   return (name: string, config: { description: string; inputSchema: Record<string, z.ZodTypeAny>; annotations?: Record<string, unknown> },
     handler: (args: ToolArgs) => Promise<unknown>) => {
@@ -27,7 +28,7 @@ export function toolRegistrar(server: McpServer, allowed: string[]) {
       ((args: { organizacionId?: string } & Record<string, unknown>) => {
         const picked = pickOrganization(allowed, args.organizacionId);
         if (!picked.ok) return missing(picked.error);
-        return runInOrganization(picked.organizationId, () => handler(args));
+        return runInContext({ ...session, organizationId: picked.organizationId }, () => handler(args));
       }) as never);
   };
 }
@@ -41,10 +42,10 @@ function missing(message: string) {
 }
 
 /** Herramientas de consulta del CRM para una organización. */
-export function createCrmMcpServer(allowedOrganizationIds: string[]) {
+export function createCrmMcpServer(allowedOrganizationIds: string[], session: Omit<CallContext, "organizationId"> = { userId: "", clientId: "integracion", acciones: false }) {
   const server = new McpServer({ name: "proshop-crm", version: "1.0.0" });
   const readOnly = { readOnlyHint: true };
-  const register = toolRegistrar(server, allowedOrganizationIds);
+  const register = toolRegistrar(server, allowedOrganizationIds, session);
 
   register("listar_oportunidades", {
     description: "Lista oportunidades activas del CRM. Usa nextCursor para continuar.",
@@ -111,5 +112,7 @@ export function createCrmMcpServer(allowedOrganizationIds: string[]) {
       propuesto: proposed, requiereAprobacion: Boolean(proposed && proposed !== row.opportunity.authorityLevel) });
   });
   registerCrmQueries(server, register);
+  // Las acciones solo se publican si la persona las autorizó al conectar.
+  if (session.acciones) registerAccionesTools(server, register);
   return server;
 }

@@ -54,6 +54,7 @@ export async function issueAuthorizationCode(input: {
   organizationIds: string[];
   redirectUri: string;
   codeChallenge: string;
+  permiteAcciones: boolean;
 }): Promise<string> {
   const code = random(32);
   await prisma.mcpOAuthCode.create({
@@ -64,6 +65,7 @@ export async function issueAuthorizationCode(input: {
       organizationIds: input.organizationIds,
       redirectUri: input.redirectUri,
       codeChallenge: input.codeChallenge,
+      permiteAcciones: input.permiteAcciones,
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
     },
   });
@@ -89,7 +91,7 @@ export async function exchangeAuthorizationCode(input: {
   const accessToken = random(32);
   const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_MS);
   await prisma.mcpOAuthToken.create({
-    data: { id: sha256(accessToken), clientId: row.clientId, userId: row.userId, organizationIds: row.organizationIds, expiresAt },
+    data: { id: sha256(accessToken), clientId: row.clientId, userId: row.userId, organizationIds: row.organizationIds, expiresAt, permiteAcciones: row.permiteAcciones },
   });
   return { accessToken, expiresIn: Math.floor(ACCESS_TOKEN_TTL_MS / 1000) };
 }
@@ -98,7 +100,7 @@ export async function exchangeAuthorizationCode(input: {
  * Identifica la conexión MCP de un token. Vuelve a comprobar que la persona siga siendo dueña de cada organización:
  * si la quitaron de una, esa organización deja de estar disponible sin esperar a que venza el token.
  */
-export async function authenticateMcpToken(authorization: string | null): Promise<{ userId: string; organizationIds: string[] } | null> {
+export async function authenticateMcpToken(authorization: string | null): Promise<{ userId: string; clientId: string; organizationIds: string[]; permiteAcciones: boolean } | null> {
   const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
   if (!match) return null;
   const row = await prisma.mcpOAuthToken.findUnique({ where: { id: sha256(match[1]) } });
@@ -109,7 +111,7 @@ export async function authenticateMcpToken(authorization: string | null): Promis
   });
   const organizationIds = stillOwner.map((m) => m.organizationId);
   if (organizationIds.length === 0) return null;
-  return { userId: row.userId, organizationIds };
+  return { userId: row.userId, clientId: row.clientId, organizationIds, permiteAcciones: row.permiteAcciones };
 }
 
 /** Organizaciones de las que la persona es dueña y que pueden autorizarse (no suspendidas). */

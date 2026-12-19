@@ -121,6 +121,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       fileName: m.fileName,
       viaPhoneApp: m.viaPhoneApp,
       isHistorical: m.isHistorical,
+      sentVia: m.sentVia ?? null,
       sentBy: m.sentBy
         ? { id: m.sentBy.id, name: m.sentBy.name || m.sentBy.email, color: m.sentBy.color }
         : null,

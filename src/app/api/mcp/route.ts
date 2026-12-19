@@ -33,7 +33,7 @@ function unauthorized(): NextResponse {
 export async function POST(req: Request) {
   const grant = await authenticateMcpToken(req.headers.get("authorization"));
   if (grant) {
-    const response = await serveCrmMcp(grant.organizationIds, req);
+    const response = await serveCrmMcp(grant.organizationIds, req, { userId: grant.userId, clientId: grant.clientId, acciones: grant.permiteAcciones });
     const body = await response.arrayBuffer();
     return new NextResponse(body.byteLength ? body : null, { status: response.status, headers: { ...Object.fromEntries(response.headers), ...cors } });
   }

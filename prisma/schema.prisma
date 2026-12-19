@@ -751,6 +751,7 @@ model Message {
   viaPhoneApp    Boolean       @default(false) // llegó como eco de un mensaje mandado desde la app de WhatsApp Business (coexistence), no desde este panel
   isHistorical   Boolean       @default(false) // importado del historial (webhook "history"), no un mensaje en vivo
   sentById       String? // vendedor que mandó este mensaje desde el panel (solo para role STAFF enviado aquí, no vía phone app)
+  sentVia        String? // origen cuando lo envió un asistente (p. ej. "asistente IA"); null en el resto
   sentBy         User?         @relation("MessageSender", fields: [sentById], references: [id], onDelete: SetNull)
   status         MessageStatus @default(SENT) // solo relevante para mensajes salientes (STAFF): confirmación de entrega/lectura de Meta
   errorDetail    String? // motivo legible cuando status es FAILED (ver services/whatsapp.ts describeMessageError)
@@ -1665,6 +1666,7 @@ model McpOAuthCode {
   codeChallenge     String
   expiresAt         DateTime
   usedAt            DateTime?
+  permiteAcciones   Boolean   @default(false)
   createdAt         DateTime  @default(now())
 
   @@map("mcp_oauth_codes")
@@ -1678,8 +1680,27 @@ model McpOAuthToken {
   expiresAt       DateTime
   revokedAt       DateTime?
   lastUsedAt      DateTime?
+  permiteAcciones Boolean   @default(false)
   createdAt       DateTime  @default(now())
 
   @@index([userId])
   @@map("mcp_oauth_tokens")
+}
+
+// Acción que un cliente MCP propuso y que espera la confirmación de la persona. Se ejecuta una sola vez.
+model McpPendingAction {
+  id             String    @id
+  clientId       String
+  userId         String
+  organizationId String
+  tipo           String
+  payload        Json
+  resumen        String    @db.Text
+  status         String    @default("pendiente")
+  resultado      String?   @db.Text
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+
+  @@index([userId])
+  @@map("mcp_acciones_pendientes")
 }

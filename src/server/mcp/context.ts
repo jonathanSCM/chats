@@ -2,16 +2,26 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 
 /** Organización de la llamada en curso: cada herramienta corre dentro de la que eligió quien la llama. */
-const current = new AsyncLocalStorage<string>();
+/** Quién llama y con qué permisos: cada herramienta corre con esto en el contexto. */
+export type CallContext = { organizationId: string; userId: string; clientId: string; acciones: boolean };
+const current = new AsyncLocalStorage<CallContext>();
 
-export function orgNow(): string {
-  const org = current.getStore();
-  if (!org) throw new Error("Herramienta MCP ejecutada fuera de una organización.");
-  return org;
+function ctxNow(): CallContext {
+  const ctx = current.getStore();
+  if (!ctx) throw new Error("Herramienta MCP ejecutada fuera de una organización.");
+  return ctx;
 }
 
-export function runInOrganization<T>(organizationId: string, fn: () => T): T {
-  return current.run(organizationId, fn);
+export function orgNow(): string {
+  return ctxNow().organizationId;
+}
+
+export function actorNow(): CallContext {
+  return ctxNow();
+}
+
+export function runInContext<T>(ctx: CallContext, fn: () => T): T {
+  return current.run(ctx, fn);
 }
 
 /**

@@ -125,6 +125,7 @@ interface AdInsights {
 interface Message {
   id: string;
   role: "CUSTOMER" | "BOT" | "STAFF" | "SYSTEM";
+  sentVia?: string | null;
   content: string;
   createdAt: string;
   mediaUrl: string | null;
@@ -539,19 +540,14 @@ export function InboxClient({
   const [conversationBlocked, setConversationBlocked] = useState(false);
   const [conversationFromAd, setConversationFromAd] = useState(false);
   const [adReferralData, setAdReferralData] = useState<AdReferralInfo | null>(null);
-  const [adInsights, setAdInsights] = useState<AdInsights | null>(null);
+  // Rendimiento del anuncio guardado con la conversación a la que pertenece: al cambiar de chat no se muestra el anterior.
+  const [adInsightsState, setAdInsightsState] = useState<{ conversationId: string; insights: AdInsights | null; error: string | null } | null>(null);
   const [adInsightsLoading, setAdInsightsLoading] = useState(false);
-  const [adInsightsError, setAdInsightsError] = useState<string | null>(null);
   const [testListSending, setTestListSending] = useState(false);
   const [scheduleOfferSending, setScheduleOfferSending] = useState(false);
 
-  // Se pide a mano (botón), no en cada poll de fetchMessages -- limpiar acá,
-  // atado solo a cambiar de conversación, evita que quede pegado el
-  // rendimiento del chat anterior.
-  useEffect(() => {
-    setAdInsights(null);
-    setAdInsightsError(null);
-  }, [selectedId]);
+  const adInsights = adInsightsState && adInsightsState.conversationId === selectedId ? adInsightsState.insights : null;
+  const adInsightsError = adInsightsState && adInsightsState.conversationId === selectedId ? adInsightsState.error : null;
   const [conversationBotPaused, setConversationBotPaused] = useState(false);
   const [conversationAiEnabled, setConversationAiEnabled] = useState(false);
   const [conversationBotId, setConversationBotId] = useState<string | null>(null);
@@ -1165,14 +1161,9 @@ export function InboxClient({
     const id = selectedIdRef.current;
     if (!id) return;
     setAdInsightsLoading(true);
-    setAdInsightsError(null);
     getAdInsightsAction(id).then((result) => {
       setAdInsightsLoading(false);
-      if (result.error) {
-        setAdInsightsError(result.error);
-        return;
-      }
-      setAdInsights(result.insights ?? null);
+      setAdInsightsState({ conversationId: id, insights: result.insights ?? null, error: result.error ?? null });
     });
   }
 
@@ -1937,11 +1928,13 @@ export function InboxClient({
                         )}
                         {m.role === "BOT" && <BotIcon size={11} />}
                         <span>
-                          {m.sentBy
-                            ? m.sentBy.id === currentUserId
-                              ? "Tú"
-                              : m.sentBy.name
-                            : roleLabel[m.role]}
+                          {m.sentVia
+                            ? m.sentVia
+                            : m.sentBy
+                              ? m.sentBy.id === currentUserId
+                                ? "Tú"
+                                : m.sentBy.name
+                              : roleLabel[m.role]}
                         </span>
                         <span>·</span>
                         <span>{timeFmt(m.createdAt)}</span>

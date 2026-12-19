@@ -31,7 +31,7 @@ Ejecutar `npx vitest run src/server/mcp/crm.test.ts` para probar la conversació
 
 Una vez desplegada la versión, la URL prevista es `https://chats.proshop.lat/api/mcp`. Los clientes deben poder utilizar la integración existente del CRM. La compatibilidad de inicio de sesión con cada cliente de Claude o ChatGPT requiere una prueba real. No se incluye un flujo de inicio de sesión OAuth específico para MCP.
 
-El servidor ofrece consultas y propuestas. No envía mensajes, modifica oportunidades ni agenda reuniones.
+El servidor ofrece consultas y, si se autorizan, acciones sobre citas. No envía mensajes ni modifica oportunidades.
 
 ## Acceso por OAuth (clientes MCP)
 
@@ -50,3 +50,22 @@ La conexión anterior con clave de integración sigue funcionando, con una sola 
 ## Prueba local realizada
 
 Se probó en local con un cliente de prueba: registro, consentimiento, canje del código, intento de reutilizarlo (rechazado), código falso (rechazado), lectura en la organización autorizada, rechazo de una organización ajena y 401 sin token.
+
+## Acciones (opcional, con permiso aparte)
+
+Al conectar, la pantalla de consentimiento tiene la casilla **Permitir acciones**. Sin ella, el cliente solo puede leer.
+
+Con la casilla marcada aparecen tres herramientas:
+
+- `proponer_cancelar_cita` y `proponer_reprogramar_cita`: preparan la acción y devuelven un resumen. **No cambian nada.**
+- `confirmar_accion`: ejecuta la acción propuesta. Solo sirve para quien la propuso, una sola vez y antes de 5 minutos.
+
+Las acciones usan la misma lógica que el CRM: se quita o mueve el evento de Google y se registra en la auditoría con el nombre del cliente que la pidió. Las herramientas están marcadas como destructivas, para que el cliente pida confirmación a la persona.
+
+Herramientas de acciones, todas en dos pasos (proponer y luego confirmar_accion):
+
+- `proponer_enviar_mensaje`: envía un WhatsApp con el texto exacto. Solo dentro de 24 horas desde el último mensaje del cliente. El mensaje queda marcado como **enviado por el asistente IA** en el chat.
+- `proponer_calificar_lead`: califica una oportunidad con IA (consume créditos).
+- `proponer_generar_resumen`: genera un resumen nuevo de una reunión (consume créditos).
+
+Al cancelar una reunión se avisa al vendedor asignado con una notificación push, si la tiene activada.

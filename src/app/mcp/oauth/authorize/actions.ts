@@ -31,7 +31,8 @@ export async function decideMcpAccessAction(formData: FormData) {
   const chosen = [...new Set(formData.getAll("org").map(String))].filter((id) => eligible.has(id));
   if (chosen.length === 0) redirect(`/mcp/oauth/authorize?${new URLSearchParams([...formData.entries()].map(([k, v]) => [k, String(v)]).filter(([k]) => k !== "org" && k !== "decision")).toString()}&error=sin_organizaciones`);
 
-  const code = await issueAuthorizationCode({ clientId, userId: session.user.id, organizationIds: chosen, redirectUri, codeChallenge: challenge });
+  const permiteAcciones = formData.get("acciones") === "1";
+  const code = await issueAuthorizationCode({ clientId, userId: session.user.id, organizationIds: chosen, redirectUri, codeChallenge: challenge, permiteAcciones });
   for (const organizationId of chosen) {
     await audit({
       entityType: "McpOAuth",

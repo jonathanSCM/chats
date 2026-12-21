@@ -50,8 +50,8 @@ export function McpConnectCard({ url }: { url: string }) {
           <li key={step}>{step}</li>
         ))}
       </ol>
-      <div className="mt-5">
-        <p className="mb-2 text-sm font-medium text-ink">{t("Herramientas disponibles")}</p>
+      <details className="mt-5 group">
+        <summary className="mb-2 cursor-pointer text-sm font-medium text-ink">{t("Herramientas disponibles")}</summary>
         <p className="mb-2 text-xs font-medium text-ink-muted">{t("Lectura")}</p>
         <ul className="mb-4 space-y-2">
           {readTools.map((tool) => (
@@ -70,7 +70,7 @@ export function McpConnectCard({ url }: { url: string }) {
             </li>
           ))}
         </ul>
-      </div>
+      </details>
       <p className="mt-3 text-xs text-ink-faint">
         {t("El acceso dura 30 días. Para cortarlo, quita tu propiedad de la organización o pide que se revoque.")}
       </p>

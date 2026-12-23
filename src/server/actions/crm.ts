@@ -32,6 +32,7 @@ import { meetingSummarySchema } from "@/lib/meeting-summary";
 import { buildProposals, type ApplyKey } from "@/lib/meeting-apply";
 import { AiBudgetExceededError } from "@/server/services/ai/client";
 import { enqueue } from "@/server/jobs";
+import { queueMemberCopiesNow } from "@/server/services/member-copies-trigger";
 import { emitIntegrationEvent, eventIds } from "@/server/integrations/events";
 import type { ActionState } from "./types";
 
@@ -610,6 +611,7 @@ export async function createMeetingAction(
     },
   });
 
+  queueMemberCopiesNow(organizationId);
   if (googleCalendarOwnerId && googleEventId && !meetingUrl && parsed.data.withGoogleMeet) {
     await queueMeetingConference(meeting.id).catch((error) => console.error("[crm] No se pudo programar el enlace:", error));
   }

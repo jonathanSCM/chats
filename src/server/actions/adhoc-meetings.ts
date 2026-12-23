@@ -4,6 +4,7 @@ import { audit } from "@/server/services/audit";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/server/db/client";
+import { queueMemberCopiesNow } from "@/server/services/member-copies-trigger";
 import { queueMeetingConference } from "@/server/services/meeting-conference";
 import { requireSession } from "@/server/auth/guards";
 import { getOrgStages, defaultEntryStage } from "@/server/services/pipeline";
@@ -154,6 +155,7 @@ export async function createAdhocMeetingAction(
     },
   });
 
+  queueMemberCopiesNow(organizationId);
   if (googleCalendarOwnerId && googleEventId && !meetingUrl && parsed.data.withGoogleMeet) {
     await queueMeetingConference(meeting.id).catch((error) => console.error("[adhoc-meetings] No se pudo programar el enlace:", error));
   }
@@ -459,6 +461,7 @@ export async function cancelAdhocMeetingAction(meetingId: string): Promise<Actio
 
   await cancelMeetingBotJoin(meetingId);
   await prisma.meeting.update({ where: { id: meetingId }, data: { status: "CANCELED" } });
+  queueMemberCopiesNow(organizationId);
 
   revalidatePath(PATH);
   revalidatePath("/dashboard/calendario");

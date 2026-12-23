@@ -1,4 +1,5 @@
 import { prisma } from "@/server/db/client";
+import { queueMemberCopiesNow } from "@/server/services/member-copies-trigger";
 import { audit } from "@/server/services/audit";
 import { cancelMeetingBotJoin } from "@/server/services/meeting-bot";
 import { cancelCalendarEvent, rescheduleCalendarEvent } from "@/server/services/meeting-calendar";
@@ -46,6 +47,7 @@ export async function cancelMeetingFor(actor: Actor, meetingId: string): Promise
 
   await cancelMeetingBotJoin(meetingId);
   await prisma.meeting.update({ where: { id: meetingId }, data: { status: "CANCELED" } });
+  queueMemberCopiesNow(meeting.organizationId);
   if (meeting.status !== "CANCELED") {
     await recordMeetingEvent({ opportunityId: meeting.opportunityId }, { kind: "canceled", scheduledAt: meeting.scheduledAt });
   }
@@ -85,6 +87,7 @@ export async function rescheduleMeetingFor(
   if (synced.error) return { error: synced.error };
 
   await prisma.meeting.update({ where: { id: meetingId }, data: { scheduledAt: change.scheduledAt } });
+  queueMemberCopiesNow(meeting.organizationId);
   await recordMeetingEvent({ opportunityId: meeting.opportunityId }, { kind: "rescheduled", scheduledAt: change.scheduledAt, before: meeting.scheduledAt });
   await audit({
     entityType: "Meeting",

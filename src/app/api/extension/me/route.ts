@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/server/db/client";
 import { listUserOrganizations } from "@/server/services/extension-meeting";
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
 
 /**
  * Quién es la persona detrás del token de la extensión y a qué organizaciones puede mandar cosas: la extensión y el
@@ -30,5 +31,7 @@ export async function GET(req: NextRequest) {
   if (!user?.organizationId) return withCors(new NextResponse("Unauthorized", { status: 401 }));
 
   const { organizations, activeOrganizationId } = await listUserOrganizations({ id: user.id, organizationId: user.organizationId });
-  return withCors(NextResponse.json({ name: user.name, organizations, activeOrganizationId }));
+  // Para que la extensión muestre u oculte el botón «Unir el asistente» según el interruptor del superadmin.
+  const meetingBotEnabled = await isMeetingBotFeatureOn();
+  return withCors(NextResponse.json({ name: user.name, organizations, activeOrganizationId, meetingBotEnabled }));
 }

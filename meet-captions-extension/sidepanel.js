@@ -39,6 +39,27 @@ const orgSelect = $("orgSelect");
 const orgOnly = $("orgOnly");
 const recordBtn = $("recordBtn");
 const joinBtn = $("joinBtn");
+
+// Interruptor del asistente de reuniones (superadmin en el CRM). Si el CRM dice que está apagado, se oculta el botón
+// «Unir al asistente». Si el CRM no dice nada (versión anterior), el botón se queda como estaba.
+let botOn = true;
+let botFlagAt = 0;
+async function refreshBotFlag() {
+  if (Date.now() - botFlagAt < 60_000) return;
+  botFlagAt = Date.now();
+  const { token } = await chrome.storage.local.get(["token"]);
+  if (!token) return;
+  try {
+    const res = await fetch(`${await apiBase()}/api/extension/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (res.ok) {
+      const me = await res.json();
+      if (typeof me.meetingBotEnabled === "boolean") botOn = me.meetingBotEnabled;
+    }
+  } catch {
+    // Sin red: se queda con el último valor.
+  }
+  joinBtn.style.display = botOn ? "" : "none";
+}
 const recordStatus = $("recordStatus");
 const reloadMeetBtn = $("reloadMeetBtn");
 const orgHint = $("orgHint");
@@ -738,6 +759,7 @@ async function renderNow() {
   const recording = Boolean(state && state.recording);
   const stopped = Boolean(state && state.stopped && !state.recording);
   await renderDest(state, !recording && !stopped);
+  await refreshBotFlag();
 
   if (!auth.token) {
     dot.className = "dot";

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/server/db/client";
 import { resolveExtensionMeeting, resolveExtensionOrg } from "@/server/services/extension-meeting";
 import { isMeetingBotEnabled, scheduleMeetingBotJoinNow } from "@/server/services/meeting-bot";
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
 
 /**
  * "Unir el asistente" desde la extensión, sin ir a la web -- mismo efecto
@@ -33,6 +34,15 @@ export async function POST(req: NextRequest) {
   });
   if (!user?.organizationId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Apagado para toda la plataforma (superadmin). Esta ruta no depende de la versión de la extensión: aunque el botón siga
+  // visible en una versión vieja, no entra nadie.
+  if (!(await isMeetingBotFeatureOn())) {
+    return NextResponse.json(
+      { error: "El asistente de reuniones está desactivado para la plataforma." },
+      { status: 403 },
+    );
   }
 
   if (!isMeetingBotEnabled()) {

@@ -567,18 +567,27 @@ export async function createClientAndLinkMeetingAction(
     update: {},
   });
 
-  const entryStage = defaultEntryStage(await getOrgStages(organizationId));
-  if (!entryStage) return { error: "La organización todavía no tiene etapas de pipeline configuradas" };
-
-  const opportunity = await prisma.opportunity.create({
-    data: {
-      organizationId,
-      contactId: contact.id,
-      stageId: entryStage.id,
-      title: parsed.data.opportunityTitle?.trim() || parsed.data.contactName?.trim() || "Cliente nuevo",
-      assignedToId: userId,
-    },
+  // Si el contacto ya tiene una oportunidad abierta, la reunión se vincula a esa
+  // en vez de crear otra tarjeta (antes aparecía un "doble seguimiento").
+  let opportunity = await prisma.opportunity.findFirst({
+    where: { contactId: contact.id, archivedAt: null, stage: { role: null } },
+    select: { id: true },
+    orderBy: { createdAt: "desc" },
   });
+  if (!opportunity) {
+    const entryStage = defaultEntryStage(await getOrgStages(organizationId));
+    if (!entryStage) return { error: "La organización todavía no tiene etapas de pipeline configuradas" };
+    opportunity = await prisma.opportunity.create({
+      data: {
+        organizationId,
+        contactId: contact.id,
+        stageId: entryStage.id,
+        title: parsed.data.opportunityTitle?.trim() || parsed.data.contactName?.trim() || "Cliente nuevo",
+        assignedToId: userId,
+      },
+      select: { id: true },
+    });
+  }
 
   await prisma.meeting.update({ where: { id: meetingId }, data: { opportunityId: opportunity.id } });
 

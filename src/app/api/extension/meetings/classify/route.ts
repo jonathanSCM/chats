@@ -86,27 +86,37 @@ export async function POST(req: NextRequest) {
       update: {},
     });
 
-    const entryStage = defaultEntryStage(await getOrgStages(organizationId));
-    if (!entryStage) return withCors(new NextResponse("Organización sin etapas de pipeline configuradas", { status: 500 }));
+    // Si el contacto ya tiene una oportunidad abierta, la reunión se vincula a esa
+    // y no se crea otra (evita el "doble seguimiento").
+    let opportunity = await prisma.opportunity.findFirst({
+      where: { contactId: contact.id, archivedAt: null, stage: { role: null } },
+      select: { id: true, title: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!opportunity) {
+      const entryStage = defaultEntryStage(await getOrgStages(organizationId));
+      if (!entryStage) return withCors(new NextResponse("Organización sin etapas de pipeline configuradas", { status: 500 }));
 
-    const opportunity = await prisma.opportunity.create({
-      data: {
+      opportunity = await prisma.opportunity.create({
+        data: {
+          organizationId,
+          contactId: contact.id,
+          stageId: entryStage.id,
+          title: newOpportunityTitle?.trim() || newContactName?.trim() || "Cliente nuevo",
+          assignedToId: userId,
+        },
+        select: { id: true, title: true },
+      });
+
+      await audit({
+        entityType: "Opportunity",
+        entityId: opportunity.id,
+        action: "create",
+        userId,
         organizationId,
-        contactId: contact.id,
-        stageId: entryStage.id,
-        title: newOpportunityTitle?.trim() || newContactName?.trim() || "Cliente nuevo",
-        assignedToId: userId,
-      },
-    });
-
-    await audit({
-      entityType: "Opportunity",
-      entityId: opportunity.id,
-      action: "create",
-      userId,
-      organizationId,
-      after: { title: opportunity.title, stage: entryStage.label },
-    });
+        after: { title: opportunity.title, stage: entryStage.label },
+      });
+    }
 
     await prisma.meeting.update({ where: { id: resolved.id }, data: { opportunityId: opportunity.id } });
     return withCors(NextResponse.json({ ok: true, meetingId: resolved.id, opportunityId: opportunity.id }));

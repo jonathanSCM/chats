@@ -125,6 +125,16 @@ export async function createOpportunityAction(
     contactId = contact.id;
   }
 
+  // Un cliente con una oportunidad abierta no recibe otra tarjeta: se avisa cuál es.
+  const openOpportunity = await prisma.opportunity.findFirst({
+    where: { contactId, archivedAt: null, stage: { role: null } },
+    select: { id: true, title: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (openOpportunity) {
+    return { error: `Este cliente ya tiene una oportunidad abierta: «${openOpportunity.title}». Trabaja esa en vez de crear otra.` };
+  }
+
   const entryStage = defaultEntryStage(await getOrgStages(organizationId));
   if (!entryStage) return { error: "La organización todavía no tiene etapas de pipeline configuradas" };
 

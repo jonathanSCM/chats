@@ -6,6 +6,7 @@ export type McpToolInfo = { name: string; description: string; action: boolean }
 
 export const MCP_TOOLS: McpToolInfo[] = [
   // Lectura: disponibles con cualquier conexión.
+  { name: "listar_organizaciones", description: "Lista las organizaciones a las que tiene acceso esta conexión, con su nombre y su ID. Usa ese ID en organizacionId cuando la cuenta tenga varias.", action: false },
   { name: "listar_oportunidades", description: "Lista oportunidades activas del CRM. Usa nextCursor para continuar.", action: false },
   { name: "buscar_oportunidades", description: "Busca oportunidades activas por título, cliente o empresa, con etapa opcional.", action: false },
   { name: "obtener_ficha_cliente", description: "Consulta una oportunidad y su cliente por el ID de oportunidad.", action: false },

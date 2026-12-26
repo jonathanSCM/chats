@@ -111,6 +111,16 @@ export function createCrmMcpServer(allowedOrganizationIds: string[], session: Om
     return result({ oportunidadId: row.opportunityId, actual: row.opportunity.authorityLevel,
       propuesto: proposed, requiereAprobacion: Boolean(proposed && proposed !== row.opportunity.authorityLevel) });
   });
+  // Lista las organizaciones de esta conexión con su ID. No pide organizacionId, para poder encontrar el ID.
+  server.registerTool("listar_organizaciones", {
+    description: "Lista las organizaciones a las que tiene acceso esta conexión, con su nombre y su ID. Usa ese ID en organizacionId cuando la cuenta tenga varias.",
+    inputSchema: {}, annotations: readOnly,
+  }, async () => {
+    const rows = await prisma.organization.findMany({
+      where: { id: { in: allowedOrganizationIds } }, select: { id: true, name: true }, orderBy: { name: "asc" },
+    });
+    return result({ data: rows });
+  });
   registerCrmQueries(server, register);
   // Las acciones solo se publican si la persona las autorizó al conectar.
   if (session.acciones) registerAccionesTools(server, register);

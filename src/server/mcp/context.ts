@@ -49,5 +49,5 @@ export function pickOrganization(allowed: string[], requested: string | undefine
       : { ok: false, error: "Esa organización no está autorizada para esta conexión." };
   }
   if (allowed.length === 1) return { ok: true, organizationId: allowed[0] };
-  return { ok: false, error: "Indica organizacionId: esta conexión tiene varias organizaciones autorizadas." };
+  return { ok: false, error: "Indica organizacionId: esta conexión tiene varias organizaciones autorizadas. Usa listar_organizaciones para ver sus IDs." };
 }

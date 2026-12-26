@@ -141,8 +141,8 @@ describe("shouldRetryJoin", () => {
     expect(shouldRetryJoin({ ...base, entry: googleBlock, attempt: MAX_JOIN_RETRIES })).toBe(false);
   });
 
-  it("insiste hasta 3 veces, con espera creciente", () => {
-    expect(MAX_JOIN_RETRIES).toBe(3);
+  it("insiste solo 1 vez, con espera creciente por si se usa un valor mayor", () => {
+    expect(MAX_JOIN_RETRIES).toBe(1);
     expect([0, 1, 2, 3].map(joinRetryDelayMs)).toEqual([15_000, 45_000, 90_000, 90_000]);
   });
 

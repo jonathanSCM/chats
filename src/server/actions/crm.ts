@@ -1,5 +1,7 @@
 "use server";
 
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
+
 import { normalizeMeetUrl } from "@/lib/meet-code";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -551,7 +553,8 @@ export async function createMeetingAction(
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
   let googleCalendarId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? false;
+  // Con el asistente apagado para toda la plataforma, la reunión no se pide aunque venga la casilla marcada.
+  const botEnabled = (await isMeetingBotFeatureOn()) && (parsed.data.botEnabled ?? false);
   // Lo que ve el cliente en la invitación: solo el título escrito (o "Reunión con {nombre}"), nunca el contexto interno.
   const summary = meetingTitleForClient({
     title: parsed.data.title,
@@ -796,7 +799,8 @@ export async function updateMeetingAction(meetingId: string, formData: FormData)
   if (Number.isNaN(scheduledAt.getTime())) {
     return { error: "Fecha inválida" };
   }
-  const botEnabled = parsed.data.botEnabled ?? false;
+  // Con el asistente apagado para toda la plataforma, la reunión no se pide aunque venga la casilla marcada.
+  const botEnabled = (await isMeetingBotFeatureOn()) && (parsed.data.botEnabled ?? false);
   const meetingUrl = normalizeMeetUrl(parsed.data.meetingUrl);
 
   const newTitle = parsed.data.title?.trim() && parsed.data.title.trim() !== meeting.title ? parsed.data.title.trim() : undefined;

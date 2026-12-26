@@ -3,6 +3,7 @@ import { requireSession } from "@/server/auth/guards";
 import { prisma } from "@/server/db/client";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { SettingsForm } from "./_components/settings-form";
+import { MeetingBotToggle } from "./_components/meeting-bot-toggle";
 
 export default async function AdminSettingsPage() {
   const session = await requireSession();
@@ -41,6 +42,14 @@ export default async function AdminSettingsPage() {
           metaAdsConfigId={row?.metaAdsConfigId ?? ""}
           hasAppSecret={Boolean(row?.whatsappAppSecret)}
         />
+      </Card>
+
+      <Card className="mt-6 space-y-4">
+        <div>
+          <CardTitle className="text-sm">Asistente de reuniones</CardTitle>
+          <CardDescription>Vexa entra a las reuniones grabadas por el CRM. Apagado por defecto.</CardDescription>
+        </div>
+        <MeetingBotToggle enabled={row?.meetingBotEnabled ?? false} />
       </Card>
     </div>
   );

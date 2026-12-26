@@ -1387,6 +1387,9 @@ model PlatformSetting {
   whatsappAppSecret   String?   @db.Text // cifrado, igual que WhatsAppConnection.accessToken
   whatsappConfigId    String?
   whatsappVerifyToken String?
+  // Asistente de reuniones (Vexa) para toda la plataforma. Apagado: no sale la casilla "que el asistente se una"
+  // y el servidor no lo pide. La extensión no depende de esto.
+  meetingBotEnabled   Boolean   @default(false)
   // Configuración de Facebook Login for Business que pide solo ads_read
   // (Organización → Meta Ads → "Conectar con Facebook").
   metaAdsConfigId     String?

@@ -43,6 +43,7 @@ import {
 } from "@/server/actions/crm";
 import { createMeetingFromConversationAction } from "@/server/actions/inbox-meetings";
 import { Button } from "@/components/ui/button";
+import { MeetingBotCheckbox } from "@/components/meeting-bot-feature";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { vendorColor } from "@/lib/vendor-color";
 import { LandingOriginCard } from "@/components/landing-origin-card";
@@ -938,10 +939,7 @@ function MeetingsPanel({
               Crear con Google Meet (en tu calendario, genera el link automáticamente)
             </label>
           )}
-          <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-            <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" />
-            Que el asistente se una a esta reunión (opcional)
-          </label>
+          <MeetingBotCheckbox />
           {canCreateGoogleMeet && withGoogleMeet && (
             <Input
               type="text"
@@ -1073,10 +1071,7 @@ function MeetingsPanel({
                     defaultValue={m.meetingUrl ?? ""}
                     className="py-1.5 text-xs"
                   />
-                  <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-                    <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" defaultChecked={m.botEnabled} />
-                    Que el asistente se una a esta reunión (opcional)
-                  </label>
+                  <MeetingBotCheckbox defaultChecked={m.botEnabled} />
                   <textarea
                     name="context"
                     rows={3}

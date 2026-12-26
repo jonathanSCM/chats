@@ -1,5 +1,7 @@
 "use server";
 
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
+
 import { normalizeMeetUrl } from "@/lib/meet-code";
 import { meetingTitleForClient } from "@/lib/meeting-title";
 import { revalidatePath } from "next/cache";
@@ -109,7 +111,8 @@ export async function createMeetingFromConversationAction(
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
   let googleCalendarId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? false;
+  // Con el asistente apagado para toda la plataforma, la reunión no se pide aunque venga la casilla marcada.
+  const botEnabled = (await isMeetingBotFeatureOn()) && (parsed.data.botEnabled ?? false);
   const title = meetingTitleForClient({ title: parsed.data.title, contactName: contact.fullName, phone: contact.phone });
 
   // Mismo criterio que crm.ts/adhoc-meetings.ts: si quien crea la reunión

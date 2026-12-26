@@ -213,7 +213,7 @@ describe("handleVexaBotPoll (entrada fallida y sala de espera)", () => {
     expect(m.meetingUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { botStatus: "PENDING", botFailureReason: null } }));
   });
 
-  it("el primer reintento es rápido (15 s) y el siguiente espera más", async () => {
+  it("el primer reintento es rápido (15 s); tras ese único reintento ya no vuelve a pedir entrar", async () => {
     m.meetingFind.mockResolvedValue(meetingRow());
     vexa([failedEntry("never_reached_lobby")]);
     const before = Date.now();
@@ -223,7 +223,7 @@ describe("handleVexaBotPoll (entrada fallida y sala de espera)", () => {
     expect(first).toBeLessThan(20_000);
     m.reschedule.mockClear();
     await handleVexaBotPoll(payload({ vexaSessionId: 7, joinAttempt: 1 }));
-    expect((m.reschedule.mock.calls[0][0] as { runAfter: Date }).runAfter.getTime() - Date.now()).toBeGreaterThan(40_000);
+    expect(m.reschedule).not.toHaveBeenCalled();
   });
 
   it("si Google bloqueó al invitado («You can't join this video call») reintenta en vez de darlo por perdido", async () => {

@@ -61,6 +61,7 @@ import { EditableTitle } from "@/components/editable-title";
 import { SidePanel, PanelSection } from "@/components/side-panel";
 import { panelAccent, PILL_BUTTON, hasMeetingEnded } from "@/lib/meeting-panel-ui";
 import { Button } from "@/components/ui/button";
+import { MeetingBotCheckbox } from "@/components/meeting-bot-feature";
 import { Card, CardDescription } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import {
@@ -2309,10 +2310,7 @@ function MeetingsSection({
               Crear con Google Meet (en tu calendario, genera el link automáticamente)
             </label>
           )}
-          <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-            <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" />
-            Que el asistente se una a esta reunión (graba y transcribe; opcional)
-          </label>
+          <MeetingBotCheckbox />
           {canCreateGoogleMeet && withGoogleMeet && (
             <Input
               type="text"
@@ -2582,10 +2580,7 @@ function MeetingsSection({
                       defaultValue={m.meetingUrl ?? ""}
                       className="py-1.5 text-xs"
                     />
-                    <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-                      <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" defaultChecked={m.botEnabled} />
-                      Que el asistente se una a esta reunión (opcional)
-                    </label>
+                    <MeetingBotCheckbox defaultChecked={m.botEnabled} />
                     {editMeetingError?.id === m.id && <p className="text-xs text-danger">{editMeetingError.message}</p>}
                     <div className="flex gap-2">
                       <Button type="submit" size="sm" className="text-xs" disabled={editMeetingPending}>

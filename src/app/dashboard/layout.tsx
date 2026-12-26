@@ -38,6 +38,8 @@ import { planStatusNotice } from "@/lib/plan-period";
 import { planDateLabel } from "@/components/plan-summary-card";
 import { creditNoticeText } from "@/lib/ai-credits";
 import { PlanChangeNotice } from "@/components/plan-change-notice";
+import { MeetingBotFeatureProvider } from "@/components/meeting-bot-feature";
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -167,6 +169,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </>
   );
 
+  const meetingBotOn = await isMeetingBotFeatureOn();
+
   return (
     <div className="flex h-screen overflow-hidden" style={accentStyle(brand?.color ?? null)}>
       {/* Sidebar fijo: solo escritorio. overflow-y-auto propio por si el
@@ -247,7 +251,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </p>
             </div>
           ) : (
-            <OrgTimeZoneProvider timeZone={serverTimeZone}>{children}</OrgTimeZoneProvider>
+            <OrgTimeZoneProvider timeZone={serverTimeZone}>
+              <MeetingBotFeatureProvider enabled={meetingBotOn}>{children}</MeetingBotFeatureProvider>
+            </OrgTimeZoneProvider>
           )}
         </main>
       </div>

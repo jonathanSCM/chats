@@ -3,6 +3,7 @@
 import { useActionState, useRef, useState, useTransition } from "react";
 import { Plus, X, Copy, Trash2, Clock, Video, Zap, PhoneOff, FileDown, Pencil, Ban, Search, UserPlus } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { MeetingBotCheckbox } from "@/components/meeting-bot-feature";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -377,10 +378,7 @@ export function AdhocMeetingsClient({
                 Crear con Google Meet (en tu calendario, genera el link automáticamente)
               </label>
             )}
-            <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-              <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" />
-              Que el asistente se una a esta reunión (graba y transcribe; opcional)
-            </label>
+            <MeetingBotCheckbox />
             {canCreateGoogleMeet && withGoogleMeet && (
               <Input
                 type="text"
@@ -686,10 +684,7 @@ export function AdhocMeetingsClient({
                       defaultValue={m.meetingUrl ?? ""}
                       className="text-sm"
                     />
-                    <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-                      <input type="checkbox" name="botEnabled" className="h-3.5 w-3.5" defaultChecked={m.botEnabled} />
-                      Que el asistente se una a esta reunión (opcional)
-                    </label>
+                    <MeetingBotCheckbox defaultChecked={m.botEnabled} />
                     {editError?.id === m.id && <p className="text-xs text-danger">{editError.message}</p>}
                     <div className="flex gap-2">
                       <Button type="submit" size="sm" disabled={editPending}>

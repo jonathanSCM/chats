@@ -16,6 +16,8 @@ vi.mock("@/server/db/client", () => ({
   },
 }));
 vi.mock("../queue", () => ({ enqueueOrReschedule: m.enqueue }));
+// El asistente está encendido para toda la plataforma en estas pruebas (el interruptor del superadmin).
+vi.mock("@/server/services/meeting-bot-flag", () => ({ isMeetingBotFeatureOn: async () => true }));
 vi.mock("@/server/services/ai/credits", () => {
   class PlanExpiredError extends Error {}
   return { PlanExpiredError, assertPlanActive: m.credits };

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/server/db/client";
 import { enqueueOrReschedule } from "../queue";
 import { extractMeetCode } from "@/server/services/meeting-bot";
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
 import { assistantDisplayName, BRAND_PARENT_SELECT, resolveOrgBrand } from "@/lib/brand";
 import { decideConflict, parseSessionId, pickSession, type VexaSessionEntry } from "@/lib/vexa-session";
 import { PlanExpiredError, assertPlanActive } from "@/server/services/ai/credits";
@@ -29,6 +30,12 @@ function vexaConfig(): { url: string; apiKey: string } | null {
  */
 export async function handleMeetingBotJoin(rawPayload: unknown): Promise<void> {
   const { meetingId, attempt = 0 } = meetingBotJoinPayload.parse(rawPayload);
+
+  // Apagado para toda la plataforma (superadmin): una reunión agendada antes con el asistente ya no lo pide.
+  if (!(await isMeetingBotFeatureOn())) {
+    await prisma.meeting.update({ where: { id: meetingId }, data: { botStatus: null } });
+    return;
+  }
 
   const config = vexaConfig();
   if (!config) {

@@ -1,5 +1,7 @@
 "use server";
 
+import { isMeetingBotFeatureOn } from "@/server/services/meeting-bot-flag";
+
 import { audit } from "@/server/services/audit";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -88,7 +90,8 @@ export async function createAdhocMeetingAction(
   let googleEventId: string | null = null;
   let googleCalendarOwnerId: string | null = null;
   let googleCalendarId: string | null = null;
-  const botEnabled = parsed.data.botEnabled ?? false;
+  // Con el asistente apagado para toda la plataforma, la reunión no se pide aunque venga la casilla marcada.
+  const botEnabled = (await isMeetingBotFeatureOn()) && (parsed.data.botEnabled ?? false);
 
   // Si quien crea la reunión conectó su Google Calendar personal (Mi
   // Perfil), TODA reunión que cree se refleja ahí -- tenga un link propio ya
@@ -183,6 +186,9 @@ const joinNowSchema = z.object({
 export async function joinMeetingNowAction(_prevState: ActionState, formData: FormData): Promise<ActionState> {
   const { organizationId } = await requireOrg();
 
+  if (!(await isMeetingBotFeatureOn())) {
+    return { error: "El asistente de reuniones está desactivado para la plataforma." };
+  }
   if (!isMeetingBotEnabled()) {
     return { error: "El bot no está configurado en el servidor. Contactá al administrador." };
   }
@@ -314,7 +320,8 @@ export async function updateAdhocMeetingAction(meetingId: string, formData: Form
   if (Number.isNaN(scheduledAt.getTime())) {
     return { error: "Fecha inválida" };
   }
-  const botEnabled = parsed.data.botEnabled ?? false;
+  // Con el asistente apagado para toda la plataforma, la reunión no se pide aunque venga la casilla marcada.
+  const botEnabled = (await isMeetingBotFeatureOn()) && (parsed.data.botEnabled ?? false);
   const meetingUrl = parsed.data.meetingUrl?.trim() || null;
 
   if (meeting.googleEventId) {

@@ -56,7 +56,7 @@ export function isGoogleGuestBlock(entry: Pick<VexaSessionEntry, "data">): boole
  * (403 al arrancar, o «You can't join this video call» al pedir entrar) y la misma sala entra bien a los pocos minutos; en
  * una prueba pasó al 3.er intento seguido. Por eso se insiste unas veces antes de dar la reunión por perdida.
  */
-export const MAX_JOIN_RETRIES = 3;
+export const MAX_JOIN_RETRIES = 1;
 
 /** Espera antes del reintento número `attempt + 1`: corta al principio (suele bastar) y más larga después. */
 export function joinRetryDelayMs(attempt: number): number {

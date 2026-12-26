@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState, useTransition } from "react";
 import { Plus, X, Copy, Trash2, Clock, Video, Zap, PhoneOff, FileDown, Pencil, Ban, Search, UserPlus } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { MeetingBotCheckbox } from "@/components/meeting-bot-feature";
+import { MeetingBotCheckbox, useMeetingBotFeature } from "@/components/meeting-bot-feature";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -309,8 +309,11 @@ export function AdhocMeetingsClient({
     });
   }
 
+  const botOn = useMeetingBotFeature();
+
   return (
     <div className="space-y-4">
+      {botOn && (
       <Card className="border-accent-dim/40 bg-accent-dim/10">
         <form action={joinNowFormAction} className="flex flex-wrap items-end gap-2.5">
           <div className="min-w-[240px] flex-1">
@@ -328,6 +331,7 @@ export function AdhocMeetingsClient({
           )}
         </form>
       </Card>
+      )}
 
       {openIdNotFound && (
         <Card className="border-warning/40 bg-warning-dim text-sm text-warning">

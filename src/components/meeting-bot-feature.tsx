@@ -12,6 +12,11 @@ export function MeetingBotFeatureProvider({ enabled, children }: { enabled: bool
   return <MeetingBotFeatureContext.Provider value={enabled}>{children}</MeetingBotFeatureContext.Provider>;
 }
 
+/** ¿Está encendido el asistente para la plataforma? Para ocultar cualquier pantalla que lo pida. */
+export function useMeetingBotFeature(): boolean {
+  return useContext(MeetingBotFeatureContext);
+}
+
 /** Casilla "que el asistente se una a esta reunión". No renderiza nada si el asistente está apagado. */
 export function MeetingBotCheckbox({ defaultChecked }: { defaultChecked?: boolean }) {
   const enabled = useContext(MeetingBotFeatureContext);

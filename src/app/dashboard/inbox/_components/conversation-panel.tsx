@@ -65,6 +65,7 @@ interface PanelData {
     email: string | null;
     city: string | null;
     jobTitle: string | null;
+    taxId: string | null;
     company: { id: string; name: string } | null;
     origin: LandingOrigin | null;
     opportunities: {
@@ -728,13 +729,14 @@ function PhoneActions({ contactId, phone }: { contactId: string; phone: string }
   );
 }
 
-type ContactDraft = { fullName: string; city: string; company: string; jobTitle: string; email: string };
+type ContactDraft = { fullName: string; city: string; company: string; taxId: string; jobTitle: string; email: string };
 
 function contactDraft(contact: NonNullable<PanelData["contact"]>): ContactDraft {
   return {
     fullName: contact.fullName ?? "",
     city: contact.city ?? "",
     company: contact.company?.name ?? "",
+    taxId: contact.taxId ?? "",
     jobTitle: contact.jobTitle ?? "",
     email: contact.email ?? "",
   };
@@ -744,6 +746,7 @@ const CONTACT_FIELDS: { name: keyof ContactDraft; placeholder: string; type?: st
   { name: "fullName", placeholder: "Nombre" },
   { name: "city", placeholder: "Ciudad" },
   { name: "company", placeholder: "Empresa" },
+  { name: "taxId", placeholder: "RUC / NIT" },
   { name: "jobTitle", placeholder: "Cargo" },
   { name: "email", placeholder: "Correo", type: "email" },
 ];

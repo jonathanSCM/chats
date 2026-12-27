@@ -187,6 +187,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           email: conversation.contact.email,
           city: conversation.contact.city,
           jobTitle: conversation.contact.jobTitle,
+          taxId: conversation.contact.taxId,
           company: conversation.contact.company,
           origin: landingOrigin(conversation.contact.landingVisits),
           opportunities: conversation.contact.opportunities.map((o) => ({

@@ -80,6 +80,9 @@ const createSchema = z
     message: "Elegí un contacto o cargá el teléfono de uno nuevo",
   });
 
+/** Un mismo pedido repetido dentro de este plazo es un reintento, no otra oportunidad. */
+const CREATE_RETRY_WINDOW_MS = 10 * 60 * 1000;
+
 export async function createOpportunityAction(
   _prevState: ActionState,
   formData: FormData,
@@ -127,36 +130,55 @@ export async function createOpportunityAction(
     contactId = contact.id;
   }
 
-  // Un cliente con una oportunidad abierta no recibe otra tarjeta: se avisa cuál es.
-  const openOpportunity = await prisma.opportunity.findFirst({
-    where: { contactId, archivedAt: null, stage: { role: null } },
-    select: { id: true, title: true },
-    orderBy: { createdAt: "desc" },
-  });
-  if (openOpportunity) {
-    return { error: `Este cliente ya tiene una oportunidad abierta: «${openOpportunity.title}». Trabaja esa en vez de crear otra.` };
-  }
-
   const entryStage = defaultEntryStage(await getOrgStages(organizationId));
-  if (!entryStage) return { error: "La organización todavía no tiene etapas de pipeline configuradas" };
+  // El admin carga clientes para el equipo: quedan sin asignar y
+  // cualquier vendedor los puede tomar. Un vendedor que agrega uno
+  // propio se lo asigna directo, como ya hacía antes.
+  const assignedToId = isAdmin ? null : userId;
 
-  const created = await prisma.opportunity.create({
-    data: {
-      organizationId,
-      contactId,
-      stageId: entryStage.id,
-      title: parsed.data.title,
-      serviceInterest: parsed.data.serviceInterest ?? null,
-      estimatedValue: parsed.data.estimatedValue ?? null,
-      nextAction: parsed.data.nextAction ?? null,
-      nextActionAt: parsed.data.nextActionAt ? new Date(parsed.data.nextActionAt) : null,
-      expectedCloseDate: parsed.data.expectedCloseDate ? new Date(parsed.data.expectedCloseDate) : null,
-      // El admin carga clientes para el equipo: quedan sin asignar y
-      // cualquier vendedor los puede tomar. Un vendedor que agrega uno
-      // propio se lo asigna directo, como ya hacía antes.
-      assignedToId: isAdmin ? null : userId,
-    },
+  // De a uno por cliente: si la pantalla se cansó de esperar y se reintenta mientras el primer
+  // intento sigue en curso, el segundo espera y encuentra la tarjeta en vez de duplicarla.
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`opportunity-create:${contactId}`}))`;
+
+    // Un cliente con una oportunidad abierta no recibe otra tarjeta: se avisa cuál es.
+    const open = await tx.opportunity.findFirst({
+      where: { contactId, archivedAt: null, stage: { role: null } },
+      select: { id: true, title: true, createdAt: true, assignedToId: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (open) return { open };
+    if (!entryStage) return { noStage: true as const };
+
+    const created = await tx.opportunity.create({
+      data: {
+        organizationId,
+        contactId,
+        stageId: entryStage.id,
+        title: parsed.data.title,
+        serviceInterest: parsed.data.serviceInterest ?? null,
+        estimatedValue: parsed.data.estimatedValue ?? null,
+        nextAction: parsed.data.nextAction ?? null,
+        nextActionAt: parsed.data.nextActionAt ? new Date(parsed.data.nextActionAt) : null,
+        expectedCloseDate: parsed.data.expectedCloseDate ? new Date(parsed.data.expectedCloseDate) : null,
+        assignedToId,
+      },
+    });
+    return { created, stageLabel: entryStage.label };
   });
+
+  if (outcome.open) {
+    const { open } = outcome;
+    // Es el mismo pedido repetido (el primero sí se guardó, pero la respuesta no llegó): se abre esa.
+    const isRetry =
+      open.title === parsed.data.title &&
+      open.assignedToId === assignedToId &&
+      Date.now() - open.createdAt.getTime() < CREATE_RETRY_WINDOW_MS;
+    if (isRetry) return { error: null, message: "Cliente agregado.", opportunityId: open.id };
+    return { error: `Este cliente ya tiene una oportunidad abierta: «${open.title}». Trabaja esa en vez de crear otra.` };
+  }
+  if (!outcome.created) return { error: "La organización todavía no tiene etapas de pipeline configuradas" };
+  const { created, stageLabel } = outcome;
 
   await audit({
     entityType: "Opportunity",
@@ -164,7 +186,7 @@ export async function createOpportunityAction(
     action: "create",
     userId,
     organizationId,
-    after: { title: created.title, stage: entryStage.label },
+    after: { title: created.title, stage: stageLabel },
   });
 
   revalidatePath(PATH);

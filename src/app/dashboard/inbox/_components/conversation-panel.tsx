@@ -32,10 +32,8 @@ import {
   setConversationStatusAction,
   setConversationTagsAction,
   transferConversationAction,
-  updateContactAction,
 } from "@/server/actions/conversation-panel";
 import {
-  createOpportunityAction,
   updateMeetingAction,
   cancelMeetingAction,
   deleteMeetingAction,
@@ -48,6 +46,9 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { vendorColor } from "@/lib/vendor-color";
 import { LandingOriginCard } from "@/components/landing-origin-card";
 import type { LandingOrigin } from "@/lib/landing-report";
+import { mergeDraft } from "@/lib/form-draft";
+import { postForm } from "@/lib/form-post";
+import { looksLikeStaleAction, reloadOnce } from "@/lib/stale-action-reload";
 import { scheduledAtToUtcHidden, utcIsoToLocalInputValue } from "@/lib/datetime-local";
 
 interface PanelData {
@@ -177,11 +178,18 @@ export function ConversationPanel({
   function run(fn: () => Promise<{ error: string | null }>) {
     setError(null);
     startTransition(async () => {
-      const result = await fn();
-      if (result.error) setError(result.error);
-      else {
-        reload();
-        onChanged();
+      try {
+        const result = await fn();
+        if (result.error) setError(result.error);
+        else {
+          reload();
+          onChanged();
+        }
+      } catch (err) {
+        // Sin esto la falla reemplaza la bandeja entera por la pantalla de error, y con ella se
+        // pierde lo que estuviera escrito en la ficha.
+        if (looksLikeStaleAction(err)) reloadOnce();
+        else setError("No se pudo guardar el cambio. Vuelve a intentarlo.");
       }
     });
   }
@@ -381,6 +389,7 @@ export function ConversationPanel({
         {/* Contacto */}
         {data.contact && (
           <ContactForm
+            key={data.contact.id}
             contact={data.contact}
             onSaved={() => {
               reload();
@@ -606,17 +615,27 @@ function AddToTrackingForm({
   onCancel: () => void;
   onCreated: (opportunityId: string) => void;
 }) {
-  const [state, formAction, isPending] = useActionState(createOpportunityAction, { error: null });
-  const slow = useSlowPending(isPending);
+  const [isPending, setIsPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (state.opportunityId) onCreated(state.opportunityId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo debe correr cuando llega el id nuevo
-  }, [state.opportunityId]);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setIsPending(true);
+    setError(null);
+    const result = await postForm("/api/seguimiento/opportunities", {
+      contactId,
+      serviceInterest: String(form.get("serviceInterest") ?? ""),
+      title: String(form.get("title") ?? ""),
+    });
+    // Si salió bien el botón queda ocupado mientras se abre Seguimiento: no se puede mandar dos veces.
+    if (result.opportunityId) return onCreated(result.opportunityId);
+    setError(result.error);
+    setIsPending(false);
+  }
 
   return (
-    <form action={formAction} className="space-y-2 rounded-md border border-accent-dim/40 bg-accent/5 p-2.5">
-      <input type="hidden" name="contactId" value={contactId} />
+    <form onSubmit={submit} className="space-y-2 rounded-md border border-accent-dim/40 bg-accent/5 p-2.5">
       <div className="space-y-1">
         <Label>Servicio</Label>
         <Select name="serviceInterest" defaultValue="" className="py-1.5 text-xs">
@@ -638,8 +657,7 @@ function AddToTrackingForm({
           required
         />
       </div>
-      {state.error && <p className="text-xs text-danger">{state.error}</p>}
-      <SlowActionNotice show={slow} />
+      {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={isPending} className="flex-1 py-1.5 text-xs">
           {isPending ? "Agregando…" : "Agregar y ver"}
@@ -710,6 +728,26 @@ function PhoneActions({ contactId, phone }: { contactId: string; phone: string }
   );
 }
 
+type ContactDraft = { fullName: string; city: string; company: string; jobTitle: string; email: string };
+
+function contactDraft(contact: NonNullable<PanelData["contact"]>): ContactDraft {
+  return {
+    fullName: contact.fullName ?? "",
+    city: contact.city ?? "",
+    company: contact.company?.name ?? "",
+    jobTitle: contact.jobTitle ?? "",
+    email: contact.email ?? "",
+  };
+}
+
+const CONTACT_FIELDS: { name: keyof ContactDraft; placeholder: string; type?: string }[] = [
+  { name: "fullName", placeholder: "Nombre" },
+  { name: "city", placeholder: "Ciudad" },
+  { name: "company", placeholder: "Empresa" },
+  { name: "jobTitle", placeholder: "Cargo" },
+  { name: "email", placeholder: "Correo", type: "email" },
+];
+
 function ContactForm({
   contact,
   onSaved,
@@ -717,81 +755,55 @@ function ContactForm({
   contact: NonNullable<PanelData["contact"]>;
   onSaved: () => void;
 }) {
-  const [state, formAction, isPending] = useActionState(
-    updateContactAction.bind(null, contact.id),
-    { error: null },
-  );
-  const saved = Boolean(state.message) && !isPending;
-  const slow = useSlowPending(isPending);
+  const [draft, setDraft] = useState(() => contactDraft(contact));
+  // Última versión guardada que conoce la ficha: lo que difiere de esto está escrito y sin guardar.
+  const [base, setBase] = useState(draft);
+  const [isPending, setIsPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (saved) onSaved();
-  }, [saved, onSaved]);
+  // Cambiar una etiqueta, el vendedor o una nota recarga la ficha entera: los datos nuevos entran
+  // solo en los campos que no tienen algo sin guardar.
+  const [seenContact, setSeenContact] = useState(contact);
+  if (contact !== seenContact) {
+    const next = contactDraft(contact);
+    setSeenContact(contact);
+    setDraft(mergeDraft(draft, base, next));
+    setBase(next);
+  }
 
-  // Campos controlados en vez de defaultValue: un <form action={...}> de
-  // React resetea solos los inputs no controlados cuando la acción termina
-  // bien -- guardaba el dato pero la ficha se veía en blanco después de
-  // "Guardar contacto" (el dato seguía en la base, solo la pantalla se
-  // vaciaba). Se resincronizan cuando `contact` cambia (otro contacto, o
-  // este mismo recargado con los valores ya guardados).
-  const [fullName, setFullName] = useState(contact.fullName ?? "");
-  const [city, setCity] = useState(contact.city ?? "");
-  const [company, setCompany] = useState(contact.company?.name ?? "");
-  const [jobTitle, setJobTitle] = useState(contact.jobTitle ?? "");
-  const [email, setEmail] = useState(contact.email ?? "");
-
-  useEffect(() => {
-    setFullName(contact.fullName ?? "");
-    setCity(contact.city ?? "");
-    setCompany(contact.company?.name ?? "");
-    setJobTitle(contact.jobTitle ?? "");
-    setEmail(contact.email ?? "");
-  }, [contact]);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const sent = draft;
+    setIsPending(true);
+    setError(null);
+    const result = await postForm(`/api/contacts/${contact.id}`, sent);
+    setIsPending(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setBase(sent);
+    onSaved();
+  }
 
   return (
-    <form action={formAction} className="space-y-2 border-t border-border pt-4">
+    <form onSubmit={submit} className="space-y-2 border-t border-border pt-4">
       <Label>Contacto</Label>
       <PhoneActions contactId={contact.id} phone={contact.phone} />
 
-      <Input
-        name="fullName"
-        value={fullName}
-        onChange={(e) => setFullName(e.target.value)}
-        placeholder="Nombre"
-        className="py-1.5 text-xs"
-      />
-      <Input
-        name="city"
-        value={city}
-        onChange={(e) => setCity(e.target.value)}
-        placeholder="Ciudad"
-        className="py-1.5 text-xs"
-      />
-      <Input
-        name="company"
-        value={company}
-        onChange={(e) => setCompany(e.target.value)}
-        placeholder="Empresa"
-        className="py-1.5 text-xs"
-      />
-      <Input
-        name="jobTitle"
-        value={jobTitle}
-        onChange={(e) => setJobTitle(e.target.value)}
-        placeholder="Cargo"
-        className="py-1.5 text-xs"
-      />
-      <Input
-        name="email"
-        type="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="Correo"
-        className="py-1.5 text-xs"
-      />
+      {CONTACT_FIELDS.map((field) => (
+        <Input
+          key={field.name}
+          name={field.name}
+          type={field.type ?? "text"}
+          value={draft[field.name]}
+          onChange={(e) => setDraft((current) => ({ ...current, [field.name]: e.target.value }))}
+          placeholder={field.placeholder}
+          className="py-1.5 text-xs"
+        />
+      ))}
 
-      {state.error && <p className="text-xs text-danger">{state.error}</p>}
-      <SlowActionNotice show={slow} />
+      {error && <p className="text-xs text-danger">{error}</p>}
 
       <Button
         type="submit"

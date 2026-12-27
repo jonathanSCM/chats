@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 
 /**
- * Verdadero cuando una acción lleva demasiado tiempo "cargando". La causa típica es una pestaña
- * abierta de antes de un despliegue: Next ya no reconoce la acción vieja y la pantalla se queda
- * en "Guardando…" sin avisar nada.
+ * Verdadero cuando una acción lleva demasiado tiempo "cargando". Suele ser que espera su turno:
+ * Next manda las acciones de una pestaña de a una, y un envío de WhatsApp lento frena a las demás.
+ * (Las pestañas de antes de un despliegue las recarga solo lib/stale-action-reload.ts.)
  */
 export function useSlowPending(pending: boolean, afterMs = 15_000): boolean {
   const [slow, setSlow] = useState(false);
@@ -24,11 +24,7 @@ export function SlowActionNotice({ show }: { show: boolean }) {
   if (!show) return null;
   return (
     <p className="text-xs text-danger">
-      Está tardando demasiado. Puede que haya una versión nueva del CRM.{" "}
-      <button type="button" onClick={() => window.location.reload()} className="cursor-pointer underline">
-        Recargar la página
-      </button>{" "}
-      y vuelve a intentarlo.
+      Está tardando más de lo normal. No recargues la página todavía: si lo haces, puede que no se guarde.
     </p>
   );
 }

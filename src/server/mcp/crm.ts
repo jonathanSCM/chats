@@ -4,6 +4,7 @@ import { prisma } from "@/server/db/client";
 import { decodeCursor, finishPage, keysetAfter } from "@/server/integrations/http";
 import { serializeOpportunity } from "@/server/integrations/serializers";
 import { meetingSummarySchema } from "@/lib/meeting-summary";
+import { conversationAdSelect, origenPublicitario } from "./anuncios";
 import { registerCrmQueries } from "./consultas";
 import { orgNow, organizationField, pickOrganization, runInContext, type CallContext, type ToolArgs } from "./context";
 import { registerAccionesTools } from "./acciones";
@@ -60,15 +61,17 @@ export function createCrmMcpServer(allowedOrganizationIds: string[], session: Om
   });
 
   register("obtener_ficha_cliente", {
-    description: "Consulta una oportunidad y su cliente por el ID de oportunidad.",
+    description: "Consulta una oportunidad y su cliente por el ID de oportunidad, con los anuncios de Meta por los que llegó.",
     inputSchema: idInput, annotations: readOnly,
   }, async ({ id }) => {
     const row = await prisma.opportunity.findFirst({
       where: { id, organizationId: orgNow() },
-      select: { ...opportunitySelect, authorityLevel: true, contact: { select: { fullName: true, company: true } } },
+      select: { ...opportunitySelect, authorityLevel: true, contact: { select: { fullName: true, taxId: true, company: true, conversations: { select: conversationAdSelect } } } },
     });
     if (!row) return missing("Oportunidad no encontrada.");
-    return result({ ...serializeOpportunity(row), cliente: row.contact, decisor: row.authorityLevel });
+    const { conversations, ...cliente } = row.contact;
+    const [origen] = await origenPublicitario([conversations]);
+    return result({ ...serializeOpportunity(row), cliente, decisor: row.authorityLevel, ...origen });
   });
 
   register("listar_reuniones", {

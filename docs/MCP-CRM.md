@@ -7,14 +7,14 @@ El servidor está integrado en la aplicación Next.js. Su ruta es `/api/mcp` y u
 | Herramienta | Resultado |
 | --- | --- |
 | `listar_oportunidades` | Oportunidades activas, con paginación mediante `nextCursor`. |
-| `obtener_ficha_cliente` | Datos de la oportunidad y decisor registrado. Recibe el ID de oportunidad. |
+| `obtener_ficha_cliente` | Datos de la oportunidad, del cliente (con su RUC / NIT), decisor registrado y anuncios por los que llegó. Recibe el ID de oportunidad. |
 | `listar_reuniones` | Reuniones, con filtro opcional por oportunidad y paginación. |
 | `obtener_resumen_reunion` | Resumen guardado de una reunión. |
 | `proponer_actualizacion_decisor` | Compara el decisor del resumen con el registrado. No guarda cambios. |
 | `buscar_oportunidades` | Busca por título, cliente o empresa. Permite filtrar por nombre de etapa. |
-| `listar_contactos` | Lista contactos y permite buscar por nombre, teléfono, correo o empresa. |
-| `obtener_contacto` | Consulta un contacto por su ID. |
-| `listar_conversaciones` | Lista conversaciones y memoria del bot. Permite filtrar por contacto y estado. |
+| `listar_contactos` | Lista contactos, con su RUC / NIT y los anuncios por los que llegaron. Permite buscar por nombre, teléfono, correo, empresa o RUC / NIT. |
+| `obtener_contacto` | Consulta un contacto por su ID, con los mismos datos. |
+| `listar_conversaciones` | Lista conversaciones, memoria del bot y anuncio del que vino cada una. Permite filtrar por contacto, estado y solo las que llegaron por un anuncio (`soloAnuncios`). |
 | `listar_mensajes` | Consulta el historial cronológico de una conversación por ID. |
 | `listar_actividades` | Lista actividades, con filtros opcionales por oportunidad y estado. |
 | `obtener_actividad` | Consulta una actividad por ID. |

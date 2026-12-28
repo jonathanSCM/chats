@@ -416,6 +416,13 @@ const contactSchema = z.object({
   jobTitle: z.string().max(80).optional(),
   country: z.string().max(80).optional(),
   source: z.string().max(80).optional(),
+  // RUC (Perú), NIT (Bolivia, Colombia)…: el formato cambia según el país, así que solo se cuida lo básico.
+  taxId: z
+    .string()
+    .trim()
+    .max(30, "El RUC / NIT es demasiado largo")
+    .regex(/^[\p{L}\p{N} .\-\/]*$/u, "El RUC / NIT solo puede tener letras, números, puntos, guiones y barras")
+    .optional(),
 });
 
 export async function updateContactAction(
@@ -438,6 +445,7 @@ export async function updateContactAction(
     jobTitle: formData.get("jobTitle") || undefined,
     country: formData.get("country") || undefined,
     source: formData.get("source") || undefined,
+    taxId: formData.get("taxId") || undefined,
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
@@ -483,9 +491,11 @@ export async function updateContactAction(
       city: parsed.data.city || null,
       companyId,
       jobTitle: parsed.data.jobTitle || null,
-      // Solo si el formulario trae el campo: la ficha del chat no los tiene y no debe borrarlos.
+      // Solo si el formulario trae el campo: la ficha del chat no tiene país ni origen, y una pestaña
+      // abierta de antes no tiene RUC / NIT. En ninguno de los dos casos se debe borrar el dato.
       ...(formData.has("country") ? { country: parsed.data.country?.trim() || null } : {}),
       ...(formData.has("source") ? { source: parsed.data.source?.trim() || null } : {}),
+      ...(formData.has("taxId") ? { taxId: parsed.data.taxId || null } : {}),
       ...(phone ? { phone } : {}),
     },
   });

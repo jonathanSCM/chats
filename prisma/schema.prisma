@@ -905,6 +905,7 @@ model Contact {
   phone          String
   email          String?
   jobTitle       String?
+  taxId          String? // RUC, NIT u otro número tributario, según el país
   city           String?
   country        String?
   source         String? // de dónde salió (WhatsApp, referido, campaña…)

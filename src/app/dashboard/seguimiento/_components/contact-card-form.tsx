@@ -11,6 +11,7 @@ export interface ContactCard {
   phone: string;
   email: string;
   company: string;
+  taxId: string;
   jobTitle: string;
   city: string;
   country: string;
@@ -23,6 +24,7 @@ const FIELDS = [
   { name: "fullName", label: "Nombre", max: 120 },
   { name: "phone", label: "Teléfono (con código de país)", max: 30 },
   { name: "company", label: "Empresa", max: 120 },
+  { name: "taxId", label: "RUC / NIT", max: 30 },
   { name: "jobTitle", label: "Cargo", max: 80 },
   { name: "email", label: "Correo", max: 160, type: "email" },
   { name: "city", label: "Ciudad", max: 80 },

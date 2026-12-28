@@ -75,6 +75,24 @@ describe("ficha del cliente", () => {
     expect(saved()).not.toHaveProperty("phone");
   });
 
+  it("guarda el RUC / NIT, lo borra si se deja vacío y no lo toca si el formulario no lo trae", async () => {
+    await save({ taxId: " 20123456789 " });
+    await save({ taxId: "900.123.456-7" });
+    await save({ taxId: "" });
+    await save({ fullName: "Ana" });
+    const [ruc, nit, vacio, sinCampo] = m.update.mock.calls.map((call) => call[0].data);
+    expect(ruc.taxId).toBe("20123456789");
+    expect(nit.taxId).toBe("900.123.456-7");
+    expect(vacio.taxId).toBeNull();
+    expect(sinCampo).not.toHaveProperty("taxId");
+  });
+
+  it("rechaza un RUC / NIT con símbolos raros o demasiado largo", async () => {
+    expect((await save({ taxId: "<b>20</b>" })).error).toMatch(/RUC \/ NIT/);
+    expect((await save({ taxId: "1".repeat(31) })).error).toMatch(/largo/);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
   it("no toca contactos de otra organización", async () => {
     m.find.mockResolvedValue({ id: "c1", organizationId: "otra", phone: "1" });
     expect((await save({ fullName: "X" })).error).toMatch(/no encontrado/);

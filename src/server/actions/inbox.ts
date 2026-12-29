@@ -22,6 +22,7 @@ import { convertWebpToPng } from "@/lib/image-convert";
 import { maybeActivateFreeEntryPoint } from "@/server/services/conversation";
 import { getAvailableDays } from "@/server/services/availability";
 import { sendDayList } from "@/server/services/ai/qualification-bot";
+import { startChat } from "@/server/services/open-chat";
 import { enqueue } from "@/server/jobs";
 import { firstUrl } from "@/lib/urls";
 
@@ -403,6 +404,21 @@ const templateSchema = z.object({
   // otro mensaje, sin tener que volver a pedirle la plantilla a Meta.
   renderedContent: z.string().min(1).max(4000),
 });
+
+/** Primer mensaje a un cliente que todavía no tiene chat ("Ir al chat" desde Seguimiento). */
+export async function startChatAction(input: {
+  contactId: string;
+  botId: string;
+  template: z.infer<typeof templateSchema>;
+}): Promise<{ error: string | null }> {
+  const parsed = z.object({ contactId: z.string().min(1), botId: z.string().min(1), template: templateSchema }).safeParse(input);
+  if (!parsed.success) return { error: "Datos de la plantilla inválidos" };
+  const { user } = await requireSession();
+  if (!user.organizationId) return { error: "No perteneces a ninguna organización" };
+  const isAdmin = user.role === "OWNER" || user.role === "SUPERADMIN";
+  const { error } = await startChat({ organizationId: user.organizationId, userId: user.id, isAdmin }, parsed.data);
+  return { error };
+}
 
 /**
  * Manda una plantilla aprobada por Meta — el único tipo de mensaje que se

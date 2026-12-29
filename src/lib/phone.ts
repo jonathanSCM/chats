@@ -17,3 +17,14 @@ export function formatPhoneDisplay(identifier: string): string {
   const digits = identifier.replace(/[^\d]/g, "");
   return digits.length >= 6 ? `+${digits}` : identifier;
 }
+
+/** El número como lo guarda WhatsApp (solo dígitos), que es como se reconoce a un mismo cliente. Un BSUID queda igual. */
+export function canonicalPhone(identifier: string): string {
+  const raw = identifier.trim();
+  return isBsuid(raw) ? raw : raw.replace(/\D/g, "");
+}
+
+/** ¿Se le puede escribir a este número por WhatsApp? Con código de país, entre 8 y 15 dígitos. */
+export function isDialable(identifier: string): boolean {
+  return isBsuid(identifier) || /^[1-9]\d{7,14}$/.test(canonicalPhone(identifier));
+}

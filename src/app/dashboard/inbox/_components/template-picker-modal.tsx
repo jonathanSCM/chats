@@ -3,7 +3,6 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { X, FileText, Loader2 } from "lucide-react";
-import { sendTemplateMessageAction } from "@/server/actions/inbox";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
@@ -41,12 +40,12 @@ function renderPreview(text: string, values: string[]): string {
 
 export function TemplatePickerModal({
   botId,
-  conversationId,
+  send: sendTemplate,
   onClose,
   onSent,
 }: {
   botId: string;
-  conversationId: string;
+  send: (template: { templateName: string; languageCode: string; bodyParams: string[]; renderedContent: string }) => Promise<{ error: string | null }>;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -85,7 +84,7 @@ export function TemplatePickerModal({
     if (!selected) return;
     const rendered = renderPreview(bodyText(selected), values);
     startTransition(async () => {
-      const result = await sendTemplateMessageAction(conversationId, {
+      const result = await sendTemplate({
         templateName: selected.name,
         languageCode: selected.language,
         bodyParams: values,

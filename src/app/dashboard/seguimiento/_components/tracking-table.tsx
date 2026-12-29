@@ -1221,7 +1221,7 @@ function TableRow({
         <span className="inline-flex items-center gap-1.5">
           {row.phone}
           <Link
-            href={`/dashboard/inbox?phone=${encodeURIComponent(row.phone)}`}
+            href={`/dashboard/inbox?contact=${row.contact.id}`}
             title="Ir al chat"
             className="text-ink-faint hover:text-accent"
           >
@@ -1677,7 +1677,7 @@ function DetailPanel({
               {row.city && ` · ${row.city}`}
             </p>
             <Link
-              href={`/dashboard/inbox?phone=${encodeURIComponent(row.phone)}`}
+              href={`/dashboard/inbox?contact=${row.contact.id}`}
               className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-ink-muted hover:border-accent-dim hover:text-accent"
             >
               <MessageCircle size={11} /> Ir al chat

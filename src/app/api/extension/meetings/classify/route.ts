@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/server/db/client";
+import { findOrCreateLeadContact } from "@/server/services/lead-contact";
 import { resolveExtensionMeeting, resolveExtensionOrg } from "@/server/services/extension-meeting";
 import { audit } from "@/server/services/audit";
 import { getOrgStages, defaultEntryStage } from "@/server/services/pipeline";
@@ -79,12 +80,7 @@ export async function POST(req: NextRequest) {
     // Mismo patrón que crm.ts createOpportunityAction: el teléfono es la
     // llave que también usa el webhook de WhatsApp, así que si el cliente
     // después escribe, se engancha solo a este mismo contacto.
-    const phone = newContactPhone.trim();
-    const contact = await prisma.contact.upsert({
-      where: { organizationId_phone: { organizationId, phone } },
-      create: { organizationId, phone, fullName: newContactName?.trim() || null, source: "Reunión" },
-      update: {},
-    });
+    const contact = await findOrCreateLeadContact({ organizationId, phone: newContactPhone, name: newContactName, source: "Reunión" });
 
     // Si el contacto ya tiene una oportunidad abierta, la reunión se vincula a esa
     // y no se crea otra (evita el "doble seguimiento").

@@ -872,6 +872,7 @@ export function parseContactSync(payload: unknown): ParsedContactSync[] {
 // ─── Envío de mensajes ──────────────────────────────────────────
 
 interface SendMessageResponse {
+  contacts?: { wa_id?: string }[];
   messages?: { id: string }[];
 }
 
@@ -1557,7 +1558,7 @@ export async function sendTemplateMessage(params: {
   // este panel deja rellenar; encabezado/botones se mandan tal cual están
   // en la plantilla aprobada.
   bodyParams: string[];
-}): Promise<{ messageId: string | null }> {
+}): Promise<{ messageId: string | null; waId?: string }> {
   const { phoneNumberId, accessToken, to, templateName, languageCode, bodyParams } = params;
 
   const res = await fetch(
@@ -1594,5 +1595,5 @@ export async function sendTemplateMessage(params: {
   }
 
   const data = (await res.json()) as SendMessageResponse;
-  return { messageId: data.messages?.[0]?.id ?? null };
+  return { messageId: data.messages?.[0]?.id ?? null, waId: data.contacts?.[0]?.wa_id };
 }

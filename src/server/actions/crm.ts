@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/server/db/client";
 import { requireSession } from "@/server/auth/guards";
+import { findOrCreateLeadContact } from "@/server/services/lead-contact";
+import { isDialable } from "@/lib/phone";
 import { audit } from "@/server/services/audit";
 import { ALL_LOSS_REASONS, type LossReason } from "@/lib/pipeline";
 import { getOrgStages, defaultEntryStage, type PipelineStage } from "@/server/services/pipeline";
@@ -110,16 +112,14 @@ export async function createOpportunityAction(
     // mismo. El teléfono es la misma llave que usa el webhook, así que si
     // el cliente después escribe, se engancha solo a este mismo contacto
     // en vez de duplicarse.
-    const phone = parsed.data.newContactPhone.trim();
-    const contact = await prisma.contact.upsert({
-      where: { organizationId_phone: { organizationId, phone } },
-      create: {
-        organizationId,
-        phone,
-        fullName: parsed.data.newContactName?.trim() || null,
-        source: "Manual",
-      },
-      update: {},
+    if (!isDialable(parsed.data.newContactPhone)) {
+      return { error: "Escribe un teléfono válido, con código de país (ej. 51999888777)." };
+    }
+    const contact = await findOrCreateLeadContact({
+      organizationId,
+      phone: parsed.data.newContactPhone,
+      name: parsed.data.newContactName,
+      source: "Manual",
     });
     contactId = contact.id;
   } else {

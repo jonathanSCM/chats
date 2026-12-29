@@ -42,7 +42,9 @@ import {
   sendInboxReactionAction,
   sendTestAvailabilityListAction,
   sendScheduleOfferAction,
+  sendTemplateMessageAction,
 } from "@/server/actions/inbox";
+import type { OpenChatResult } from "@/server/services/open-chat";
 import {
   deleteMessageAction,
   setConversationStatusAction,
@@ -61,6 +63,7 @@ import { ConversationPanel } from "./_components/conversation-panel";
 import { startPolling } from "@/lib/polling";
 import { formatPhoneDisplay, phoneHref } from "@/lib/phone";
 import { TemplatePickerModal } from "./_components/template-picker-modal";
+import { OpenChatNotice, type ChatNotice } from "./_components/open-chat-notice";
 import { useT } from "@/lib/i18n/client";
 
 interface Vendor {
@@ -514,12 +517,9 @@ export function InboxClient({
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [view, setView] = useState<"active" | "archived" | "blocked">("active");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // "Ir al chat" desde Seguimiento llega como /dashboard/inbox?phone=... —
-  // se lee una sola vez al montar (lazy initializer, no un efecto) para no
-  // disparar un render extra.
-  const [searchQuery, setSearchQuery] = useState(() =>
-    typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("phone") ?? "",
-  );
+  const [searchQuery, setSearchQuery] = useState("");
+  // "Ir al chat" de un cliente que no se puede abrir: el motivo, o cómo iniciarlo.
+  const [chatNotice, setChatNotice] = useState<ChatNotice | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
@@ -589,11 +589,6 @@ export function InboxClient({
   const selectedIdRef = useRef<string | null>(null);
   const prevUnreadRef = useRef<Map<string, number>>(new Map());
   const isFirstFetchRef = useRef(true);
-  // En cuanto la lista traiga una conversación con este teléfono, se abre
-  // sola (puede no venir en el primer fetch si cae en otra vista/cuenta).
-  const pendingPhoneLinkRef = useRef<string | null>(
-    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("phone"),
-  );
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cancelRecordRef = useRef(false);
@@ -710,13 +705,6 @@ export function InboxClient({
 
     setConversations(list);
 
-    if (pendingPhoneLinkRef.current) {
-      const match = list.find((c) => c.customerPhone === pendingPhoneLinkRef.current);
-      if (match) {
-        setSelectedId(match.id);
-        pendingPhoneLinkRef.current = null;
-      }
-    }
   }, [selectedBotId, view]);
 
   const fetchMessages = useCallback(async (id: string) => {
@@ -778,6 +766,30 @@ export function InboxClient({
       setLoadingOlder(false);
     }
   }, [messages]);
+
+  // "Ir al chat" desde Seguimiento llega como /dashboard/inbox?contact=<id>: el servidor dice en qué pestaña está el
+  // chat, por qué no se puede abrir, o si hay que iniciarlo.
+  const openContactChat = useCallback(async (contactId: string) => {
+    try {
+      const res = await fetch(`/api/inbox/open-chat?contact=${encodeURIComponent(contactId)}`);
+      const data = await res.json();
+      if (!res.ok) return setChatNotice({ status: "error", reason: data.error });
+      const result = data as OpenChatResult;
+      if (result.status !== "open") return setChatNotice(result);
+      setChatNotice(null);
+      setView(result.view);
+      setSearchQuery(result.customerPhone);
+      setSelectedId(result.conversationId);
+    } catch {
+      setChatNotice({ status: "error", reason: "No se pudo abrir el chat. Revisa tu conexión y vuelve a intentarlo." });
+    }
+  }, []);
+
+  useEffect(() => {
+    const contactId = new URLSearchParams(window.location.search).get("contact");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- solo al llegar desde un enlace
+    if (contactId) void openContactChat(contactId);
+  }, [openContactChat]);
 
   // Polling de la lista de conversaciones cada 3s — tiempo real sin websockets.
   useEffect(() => {
@@ -1226,7 +1238,7 @@ export function InboxClient({
       {/* Lista de conversaciones — pantalla completa en móvil, columna fija en escritorio */}
       <aside
         className={`w-full shrink-0 flex-col overflow-y-auto border-r border-border bg-surface md:flex md:w-80 ${
-          selectedId ? "hidden md:flex" : "flex"
+          selectedId || chatNotice ? "hidden md:flex" : "flex"
         }`}
       >
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface-2 px-4 py-3.5">
@@ -1336,7 +1348,10 @@ export function InboxClient({
         {filteredConversations.map((c) => (
           <button
             key={c.id}
-            onClick={() => setSelectedId(c.id)}
+            onClick={() => {
+              setChatNotice(null);
+              setSelectedId(c.id);
+            }}
             className={`flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors hover:bg-surface-2 ${
               selectedId === c.id ? "bg-surface-2" : ""
             }`}
@@ -1411,9 +1426,18 @@ export function InboxClient({
 
       {/* Chat activo */}
       <section
-        className={`min-w-0 flex-1 flex-col overflow-hidden ${selectedId ? "flex" : "hidden md:flex"}`}
+        className={`min-w-0 flex-1 flex-col overflow-hidden ${selectedId || chatNotice ? "flex" : "hidden md:flex"}`}
       >
-        {!selectedId ? (
+        {!selectedId && chatNotice ? (
+          <OpenChatNotice
+            notice={chatNotice}
+            onClose={() => setChatNotice(null)}
+            onStarted={() => {
+              if (chatNotice.status === "new") void openContactChat(chatNotice.contactId);
+              void fetchConversations();
+            }}
+          />
+        ) : !selectedId ? (
           <div className="wa-wallpaper flex flex-1 items-center justify-center px-6 text-center text-sm text-ink-faint">
             Selecciona una conversación para empezar.
           </div>
@@ -2178,7 +2202,7 @@ export function InboxClient({
       {templatePickerOpen && selectedId && conversationBotId && (
         <TemplatePickerModal
           botId={conversationBotId}
-          conversationId={selectedId}
+          send={(template) => sendTemplateMessageAction(selectedId, template)}
           onClose={() => setTemplatePickerOpen(false)}
           onSent={() => {
             setTemplatePickerOpen(false);

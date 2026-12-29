@@ -6,6 +6,8 @@ import { recordMeetingEvent } from "@/server/services/meeting-timeline";
 import { cancelUserMeetEvent, createUserMeetEvent } from "@/server/services/google-calendar-user";
 import type { InteractiveListRow } from "@/server/services/whatsapp";
 import { zoneLabel } from "@/lib/timezone";
+import { alternateDayParts, MORE_DAYS, optionsPage, parseDaySelection } from "@/lib/booking-options";
+import { listRecord } from "@/lib/bot-guards";
 import { classifyEmailReply } from "@/lib/booking-reply";
 import { queueMeetingConference } from "@/server/services/meeting-conference";
 
@@ -33,7 +35,6 @@ export interface BookingChannel {
 export const EMAIL_WAIT_MS = 15 * 60 * 1000;
 export const TIMEOUT_JOB = "joint_booking_timeout";
 const jobKey = (conversationId: string) => `${TIMEOUT_JOB}:${conversationId}`;
-const MAX_ROWS = 10; // tope de WhatsApp para una lista
 const FALLBACK_ZONE = "America/Lima";
 
 type Available = Extract<JointAvailability, { status: "ok" }>;
@@ -74,26 +75,30 @@ async function dropPending(conversationId: string): Promise<void> {
   if (count > 0) await cancelJob(jobKey(conversationId));
 }
 
-export async function offerJointDays(channel: BookingChannel, availability: JointAvailability, intro?: string): Promise<void> {
+export async function offerJointDays(channel: BookingChannel, availability: JointAvailability, intro?: string, offset = 0): Promise<void> {
   await dropPending(channel.conversationId);
   const ok = await usable(channel, availability);
   if (!ok) return;
   const f = formats(zoneOf(ok));
   const days = new Map<string, string>();
   for (const slot of ok.slots) if (!days.has(f.dateKey(slot))) days.set(f.dateKey(slot), f.day(slot));
-  const rows = [...days].slice(0, 8).map(([key, label]) => ({ id: `day:${key}`, title: label.slice(0, 24) }));
+  const { shown, next } = optionsPage([...days], offset);
+  const rows: InteractiveListRow[] = shown.map(([key, label]) => ({ id: `day:${key}`, title: label.slice(0, 24) }));
+  if (next !== null) rows.push({ id: `day:${MORE_DAYS}@${next}`, title: "Ver otros días" });
+  const bodyText = intro ?? "¿Qué día te queda mejor para la reunión?";
   await channel.list(
-    { bodyText: intro ?? "¿Qué día te queda mejor para la reunión?", buttonText: "Ver días", sectionTitle: "Días disponibles", rows },
-    `[Lista de días] ${rows.map((r) => r.title).join(" · ")}`,
+    { bodyText, buttonText: "Ver días", sectionTitle: "Días disponibles", rows },
+    listRecord(bodyText, rows.map((r) => r.title)),
   );
 }
 
-/** `selection` es "AAAA-MM-DD" o "AAAA-MM-DD@N" (a partir del horario N de ese día). */
+/** `selection`: ver parseDaySelection. */
 export async function offerJointHours(channel: BookingChannel, availability: JointAvailability, selection: string): Promise<void> {
+  const { dateKey, offset } = parseDaySelection(selection);
+  if (!dateKey) return offerJointDays(channel, availability, undefined, offset);
   await dropPending(channel.conversationId);
   const ok = await usable(channel, availability);
   if (!ok) return;
-  const [dateKey, from] = selection.split("@");
   const zone = zoneOf(ok);
   const f = formats(zone);
   const ofDay = ok.slots.filter((s) => f.dateKey(s) === dateKey);
@@ -101,19 +106,18 @@ export async function offerJointHours(channel: BookingChannel, availability: Joi
     await offerJointDays(channel, ok, "Uy, ese día ya no tiene horarios libres 🙈 ¿Probamos con otro?");
     return;
   }
-  const offset = Math.max(0, Math.min(Number(from) || 0, ofDay.length - 1));
-  const rest = ofDay.slice(offset);
-  const shown = rest.length > MAX_ROWS ? rest.slice(0, MAX_ROWS - 1) : rest;
+  const { shown, next } = optionsPage(alternateDayParts(ofDay, zone), offset);
   const rows: InteractiveListRow[] = shown.map((s) => ({ id: `slot:${s.toISOString()}`, title: f.time(s) }));
-  if (shown.length < rest.length) rows.push({ id: `day:${dateKey}@${offset + shown.length}`, title: "Ver más horarios" });
+  if (next !== null) rows.push({ id: `day:${dateKey}@${next}`, title: "Ver más horarios" });
+  const bodyText = `Perfecto 👍 ¿Qué horario prefieres el ${f.day(ofDay[0])}? (hora de ${zoneLabel(zone, ofDay[0])})`;
   await channel.list(
     {
-      bodyText: `Perfecto 👍 Estos son los horarios libres del ${f.day(ofDay[0])} (hora de ${zoneLabel(zone, ofDay[0])}).`,
+      bodyText,
       buttonText: "Ver horarios",
       sectionTitle: "Horarios disponibles",
       rows,
     },
-    `[Lista de horarios] ${f.day(ofDay[0])}: ${shown.map((s) => f.time(s)).join(" · ")}`,
+    listRecord(bodyText, rows.map((r) => r.title)),
   );
 }
 

@@ -88,14 +88,29 @@ describe("ofrecer horarios", () => {
     expect((c.list.mock.calls.at(-1)![0] as { bodyText: string }).bodyText).toContain("Lima");
   });
 
-  it("más de 10 horarios en un día se paginan", async () => {
+  it("los horarios de un día se ofrecen de a 2 y se puede recorrer todos", async () => {
     const many = Array.from({ length: 14 }, (_, i) => new Date(SLOT.getTime() + i * 45 * 60_000));
     const c = channel();
     await offerJointHours(c, available(many), "2027-11-29");
-    expect(rows(c)).toHaveLength(10);
-    expect(rows(c).at(-1)!.id).toBe("day:2027-11-29@9");
-    await offerJointHours(c, available(many), "2027-11-29@9");
-    expect(rows(c)).toHaveLength(5);
+    expect(rows(c).map((r) => r.title)).toEqual(["09:00", "12:00", "Ver más horarios"]);
+    const seen = new Set<string>();
+    for (let selection = "2027-11-29"; ; ) {
+      await offerJointHours(c, available(many), selection);
+      expect(rows(c).filter((r) => r.id.startsWith("slot:")).length).toBeLessThanOrEqual(2);
+      rows(c).filter((r) => r.id.startsWith("slot:")).forEach((r) => seen.add(r.id));
+      selection = rows(c).at(-1)!.id.slice("day:".length);
+      if (selection.endsWith("@0")) break;
+    }
+    expect(seen.size).toBe(14);
+  });
+
+  it("los días se ofrecen de a 2, con «Ver otros días»", async () => {
+    const days = Array.from({ length: 3 }, (_, i) => new Date(SLOT.getTime() + i * 24 * 60 * 60_000));
+    const c = channel();
+    await offerJointDays(c, available(days));
+    expect(rows(c).map((r) => r.id)).toEqual(["day:2027-11-29", "day:2027-11-30", "day:otros@2"]);
+    await offerJointHours(c, available(days), "otros@2");
+    expect(rows(c).map((r) => r.id)).toEqual(["day:2027-12-01", "day:otros@0"]);
   });
 
   it("sin horarios posibles no ofrece nada y pasa la conversación al equipo diciendo por qué", async () => {

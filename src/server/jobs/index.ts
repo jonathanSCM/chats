@@ -2,6 +2,7 @@ import { claimJobs, completeJob, failJob, requeueStaleJobs } from "./queue";
 import { handleDownloadMedia, markMediaFailed } from "./handlers/download-media";
 import { handleAnalyzeFollowUp } from "./handlers/analyze-follow-up";
 import { handleBotReply } from "./handlers/bot-reply";
+import { handleLeadReminder } from "./handlers/lead-reminder";
 import { handleMeetingBotJoin, markMeetingBotJoinFailed } from "./handlers/meeting-bot-join";
 import { handleVexaBotPoll, markVexaBotPollFailed } from "./handlers/vexa-bot-poll";
 import { handleGoogleCalendarSync } from "./handlers/google-calendar-sync";
@@ -31,6 +32,7 @@ const handlers: Record<string, JobHandler> = {
   download_media: handleDownloadMedia,
   analyze_follow_up: handleAnalyzeFollowUp,
   bot_reply: handleBotReply,
+  bot_lead_reminder: handleLeadReminder,
   meeting_bot_join: handleMeetingBotJoin,
   vexa_bot_poll: handleVexaBotPoll,
   google_calendar_sync: handleGoogleCalendarSync,

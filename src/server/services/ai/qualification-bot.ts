@@ -532,12 +532,12 @@ async function legacyCalendarUser(conversation: ConversationForBot): Promise<str
   return opportunity?.assignedToId ?? null;
 }
 
-export async function sendDayList(conversationId: string, offset = 0): Promise<void> {
+export async function sendDayList(conversationId: string, offset = 0, intro?: string): Promise<void> {
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
 
   const joint = await getJointAvailability(conversation.botId);
-  if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint, undefined, offset);
+  if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint, intro, offset);
 
   const days = await getAvailableDays(conversation.organizationId, 30, 30, await legacyCalendarUser(conversation));
   if (days.length === 0) {
@@ -552,7 +552,7 @@ export async function sendDayList(conversationId: string, offset = 0): Promise<v
   const { shown, next } = optionsPage(days, offset);
   const rows: InteractiveListRow[] = shown.map((day) => ({ id: `day:${day.dateKey}`, title: day.label.slice(0, 24) }));
   if (next !== null) rows.push({ id: `day:${MORE_DAYS}@${next}`, title: "Ver otros días" });
-  const bodyText = "¿Qué día te queda mejor para la reunión?";
+  const bodyText = intro ?? "¿Qué día te queda mejor para la reunión?";
   await sendListAndSave(
     conversation,
     { bodyText, buttonText: "Ver días", sectionTitle: "Días disponibles", rows },

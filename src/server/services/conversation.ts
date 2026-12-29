@@ -20,6 +20,7 @@ import { decrypt } from "@/lib/crypto";
 import { enrichMetaReferral, recordAttributionTouch } from "@/server/services/meta-attribution";
 import { getAvailableSlots } from "@/server/services/availability";
 import { sendHourList, confirmMeetingSlot, handleBookingEmailReply } from "@/server/services/ai/qualification-bot";
+import { scheduleLeadReminder } from "@/server/services/ai/lead-reminder";
 import { getZonedParts } from "@/lib/timezone";
 import { firstUrl } from "@/lib/urls";
 
@@ -201,6 +202,15 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
     await trackLeadFromMessage(conversationId);
   }
 
+  const botActiveForThisPhone =
+    connection.bot.aiQualificationEnabled &&
+    (!connection.bot.aiTestPhone || connection.bot.aiTestPhone === conversation.customerPhone);
+  // Si después deja de contestar, el bot le recuerda antes de las 24 horas. Que falle no debe frenar la respuesta.
+  if (botActiveForThisPhone && !conversation.botPaused) {
+    await scheduleLeadReminder(conversationId, connection.bot.organization.timezone).catch((error) =>
+      console.error("[bot] No se pudo programar el recordatorio:", error));
+  }
+
   // Respuesta a la lista de agendamiento real del bot de calificación (ver
   // sendDayList/sendHourList/confirmMeetingSlot en qualification-bot.ts) --
   // se resuelve directo por el id de la opción, sin pasar por la IA para
@@ -236,9 +246,6 @@ export async function handleIncomingMessage(inbound: ParsedInboundMessage): Prom
   // prueba cargado) el mensaje viene de ese número. Se reprograma (no se
   // duplica) por conversación: si el cliente manda varios mensajes
   // seguidos, el bot responde una sola vez a todos juntos.
-  const botActiveForThisPhone =
-    connection.bot.aiQualificationEnabled &&
-    (!connection.bot.aiTestPhone || connection.bot.aiTestPhone === conversation.customerPhone);
   if (botActiveForThisPhone && !conversation.botPaused) {
     const BOT_DEBOUNCE_MS = 5000;
     await enqueueOrReschedule({

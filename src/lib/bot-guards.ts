@@ -16,6 +16,9 @@ export const SESSION_GAP_HOURS = 24;
 
 const INVITATION = /reuni[oó]n|agendar|videollamada|llamada|google meet/i;
 
+/** ¿Este texto del bot habla de agendar una reunión? */
+export const invitesToMeeting = (text: string): boolean => INVITATION.test(text);
+
 const LIST_RECORD_PREFIX = "📅 ";
 
 /** Cómo queda guardada en el chat una lista de WhatsApp: la pregunta y las opciones, como las vio el cliente. */
@@ -56,7 +59,7 @@ export function clientAnsweredMeetingInvitation(messages: BotMessageLite[]): boo
     }
   }
   if (lastBotText === -1) return false;
-  if (!INVITATION.test(messages[lastBotText].content)) return false;
+  if (!invitesToMeeting(messages[lastBotText].content)) return false;
   return messages.slice(lastBotText + 1).some((m) => m.role === "CUSTOMER");
 }
 

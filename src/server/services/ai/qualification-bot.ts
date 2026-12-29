@@ -22,20 +22,24 @@ import {
 } from "@/server/services/joint-booking";
 import { MODELS, runStructured } from "./client";
 import {
+  botLimitReached,
+  cleanBotReply,
   clientAnsweredMeetingInvitation,
-  countBotMessagesInSession,
   describeBookingWindow,
+  isListRecord,
+  listRecord,
 } from "@/lib/bot-guards";
+import { alternateDayParts, MORE_DAYS, optionsPage, parseDaySelection } from "@/lib/booking-options";
 
 // v2: se saca "reunion_elegida" del esquema -- el horario ya no se elige
 // interpretando texto libre, se ofrece por lista de WhatsApp y se resuelve
 // directo por el id de la opción (ver sendDayList/sendHourList/confirmMeetingSlot).
-export const PROMPT_VERSION = "bot-calificacion-v3";
+export const PROMPT_VERSION = "bot-calificacion-v4";
 
 // Tope duro independiente de lo que devuelva el modelo: si después de esta
 // cantidad de mensajes del bot todavía no se pudo calificar, se escala solo
 // — defensa en profundidad contra un loop que no avanza (manual §36). Se
-// cuenta por sesión (ver countBotMessagesInSession), no por toda la historia:
+// cuenta por sesión (ver botLimitReached), no por toda la historia:
 // un cliente que vuelve días después no hereda los mensajes de antes.
 const MAX_BOT_MESSAGES = 12;
 
@@ -168,7 +172,10 @@ Reglas duras, siempre:
   que el cliente elija tocando una opción. Nunca inventes ni menciones un día u horario específico vos
   mismo, ni le pidas al cliente que escriba una hora -- de eso se encarga la lista que manda el sistema.
 - Si el cliente ya recibió la lista de horarios y todavía no tocó ninguna opción (sigue escribiendo
-  texto), seguí la charla con naturalidad sin repetir la invitación a cada rato.
+  texto), seguí la charla con naturalidad sin repetir la invitación a cada rato. Si dice que ninguna
+  opción le sirve, contale que en la misma lista puede tocar "Ver otros días" o "Ver más horarios".
+- Las líneas de "Sistema" en la conversación son avisos internos: no las copies ni las menciones. Nunca
+  escribas vos una lista de días u horarios ni textos entre corchetes.
 - El guion exacto de preguntas, cuándo agendar, cuándo no agendar, y el estilo de conversación están en
   la GUÍA DE CALIFICACIÓN y el TONO de la Base de Conocimiento de abajo — síguelos al pie de la letra.
   Si no hay ninguna guía cargada, usa como referencia general: entender a qué se dedica la empresa, qué
@@ -276,7 +283,10 @@ async function buildInput(conversation: ConversationForBot): Promise<string> {
     ? recentMessages
         .slice()
         .reverse()
-        .map((m) => `${speakerLabel[m.role as "CUSTOMER" | "BOT" | "STAFF"]}: ${m.content}`)
+        // Sin las opciones: si el modelo las ve escritas, las copia como si fueran texto suyo.
+        .map((m) => m.role === "BOT" && isListRecord(m.content)
+          ? "Sistema: ya se le envió al cliente una lista para elegir día u horario."
+          : `${speakerLabel[m.role as "CUSTOMER" | "BOT" | "STAFF"]}: ${m.content}`)
         .join("\n")
     : "(Sin mensajes previos — es el primer mensaje de esta conversación.)";
 
@@ -522,14 +532,14 @@ async function legacyCalendarUser(conversation: ConversationForBot): Promise<str
   return opportunity?.assignedToId ?? null;
 }
 
-export async function sendDayList(conversationId: string): Promise<void> {
+export async function sendDayList(conversationId: string, offset = 0): Promise<void> {
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
 
   const joint = await getJointAvailability(conversation.botId);
-  if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint);
+  if (joint.status !== "disabled") return offerJointDays(bookingChannel(conversation), joint, undefined, offset);
 
-  const days = await getAvailableDays(conversation.organizationId, 8, 30, await legacyCalendarUser(conversation));
+  const days = await getAvailableDays(conversation.organizationId, 30, 30, await legacyCalendarUser(conversation));
   if (days.length === 0) {
     await sendAndSave(
       conversation,
@@ -539,23 +549,29 @@ export async function sendDayList(conversationId: string): Promise<void> {
     return;
   }
 
-  const rows: InteractiveListRow[] = days.map((day) => ({ id: `day:${day.dateKey}`, title: day.label.slice(0, 24) }));
+  const { shown, next } = optionsPage(days, offset);
+  const rows: InteractiveListRow[] = shown.map((day) => ({ id: `day:${day.dateKey}`, title: day.label.slice(0, 24) }));
+  if (next !== null) rows.push({ id: `day:${MORE_DAYS}@${next}`, title: "Ver otros días" });
+  const bodyText = "¿Qué día te queda mejor para la reunión?";
   await sendListAndSave(
     conversation,
-    { bodyText: "¿Qué día te queda mejor para la reunión?", buttonText: "Ver días", sectionTitle: "Días disponibles", rows },
-    `[Lista de días] ${days.map((d) => d.label).join(" · ")}`,
+    { bodyText, buttonText: "Ver días", sectionTitle: "Días disponibles", rows },
+    listRecord(bodyText, rows.map((r) => r.title)),
   );
 }
 
-/** Segundo paso: el cliente eligió un día -- ofrece los horarios de ESE día puntual. */
-export async function sendHourList(conversationId: string, dateKey: string): Promise<void> {
+/** Segundo paso: el cliente eligió un día -- ofrece los horarios de ESE día puntual (o pidió ver otros días). */
+export async function sendHourList(conversationId: string, selection: string): Promise<void> {
+  const { dateKey, offset } = parseDaySelection(selection);
+  if (!dateKey) return sendDayList(conversationId, offset);
+
   const conversation = await loadConversation(conversationId);
   if (!conversation) return;
 
   const joint = await getJointAvailability(conversation.botId);
-  if (joint.status !== "disabled") return offerJointHours(bookingChannel(conversation), joint, dateKey);
+  if (joint.status !== "disabled") return offerJointHours(bookingChannel(conversation), joint, selection);
 
-  const slots = await getAvailableSlots(conversation.organizationId, 8, 30, dateKey, await legacyCalendarUser(conversation));
+  const slots = await getAvailableSlots(conversation.organizationId, 100, 30, dateKey, await legacyCalendarUser(conversation));
   if (slots.length === 0) {
     // Puede pasar: alguien más tomó el último hueco de ese día entre que se
     // ofreció la lista de días y que el cliente tocó una opción.
@@ -566,11 +582,17 @@ export async function sendHourList(conversationId: string, dateKey: string): Pro
     return;
   }
 
-  const rows: InteractiveListRow[] = slots.map((slot) => ({ id: `slot:${slot.date.toISOString()}`, title: slot.label.slice(0, 24) }));
+  const { shown, next } = optionsPage(alternateDayParts(slots.map((s) => s.date), conversation.timezone), offset);
+  const rows: InteractiveListRow[] = shown.map((date) => ({
+    id: `slot:${date.toISOString()}`,
+    title: formatSlotLabel(date, conversation.timezone).slice(0, 24),
+  }));
+  if (next !== null) rows.push({ id: `day:${dateKey}@${next}`, title: "Ver más horarios" });
+  const bodyText = `Perfecto 👍 ¿Qué horario prefieres? (hora de ${zoneLabel(conversation.timezone)})`;
   await sendListAndSave(
     conversation,
-    { bodyText: `Perfecto 👍 Estos son los horarios libres ese día (hora de ${zoneLabel(conversation.timezone)}).`, buttonText: "Ver horarios", sectionTitle: "Horarios disponibles", rows },
-    `[Lista de horarios] ${slots.map((s) => s.label).join(" · ")}`,
+    { bodyText, buttonText: "Ver horarios", sectionTitle: "Horarios disponibles", rows },
+    listRecord(bodyText, rows.map((r) => r.title)),
   );
 }
 
@@ -807,8 +829,14 @@ export async function runQualificationTurn(conversationId: string): Promise<void
     })
   ).reverse();
 
-  if (countBotMessagesInSession(history) >= MAX_BOT_MESSAGES) {
-    await escalate(conversation, "Se alcanzó el máximo de mensajes del bot sin calificar al lead.");
+  const limit = botLimitReached(history, MAX_BOT_MESSAGES);
+  if (limit) {
+    await escalate(
+      conversation,
+      limit === "booking"
+        ? "El lead recibió los horarios pero no terminó de agendar: hay que ayudarlo a elegir."
+        : "Se alcanzó el máximo de mensajes del bot sin calificar al lead.",
+    );
     return;
   }
 
@@ -828,8 +856,10 @@ export async function runQualificationTurn(conversationId: string): Promise<void
     parse: (raw) => resultSchema.parse(raw),
   });
 
+  const reply = cleanBotReply(result.respuesta);
+
   if (result.debe_escalar) {
-    if (result.respuesta) await sendAndSave(conversation, result.respuesta);
+    if (reply.text) await sendAndSave(conversation, reply.text);
     await prisma.conversation.update({
       where: { id: conversationId },
       data: { botMemory: result.memoria },
@@ -838,14 +868,15 @@ export async function runQualificationTurn(conversationId: string): Promise<void
     return;
   }
 
-  if (result.respuesta) await sendAndSave(conversation, result.respuesta);
+  if (reply.text) await sendAndSave(conversation, reply.text);
 
   await prisma.conversation.update({
     where: { id: conversationId },
     data: { botMemory: result.memoria },
   });
 
-  if (result.listo_para_agendar) {
+  // Si el modelo escribió una lista a mano, el cliente ya está eligiendo: le corresponde la lista de verdad.
+  if (result.listo_para_agendar || reply.imitatedList) {
     const opportunityId = await ensureOpportunity(conversation, result);
     // No repetir la lista de días si ya hay una reunión agendada para esta
     // oportunidad -- el cliente puede seguir escribiendo con
@@ -861,7 +892,7 @@ export async function runQualificationTurn(conversationId: string): Promise<void
       // El modelo rápido a veces marca "listo_para_agendar" sin que el cliente
       // haya aceptado (p. ej. en el primer turno): la lista de días solo sale
       // si el bot ya había invitado a la reunión y el cliente contestó.
-      if (clientAnsweredMeetingInvitation(history)) {
+      if (reply.imitatedList || clientAnsweredMeetingInvitation(history)) {
         await sendDayList(conversationId);
       } else {
         console.warn(`[bot] listo_para_agendar sin invitación previa aceptada (${conversationId}): no se manda la lista`);

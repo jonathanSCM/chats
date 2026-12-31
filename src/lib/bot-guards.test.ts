@@ -3,6 +3,8 @@ import {
   clientAnsweredMeetingInvitation,
   countBotMessagesInSession,
   describeBookingWindow,
+  invitesToMeeting,
+  promisesSchedule,
   type BotMessageLite,
 } from "./bot-guards";
 
@@ -48,6 +50,45 @@ describe("clientAnsweredMeetingInvitation", () => {
     const chat = [msg("CUSTOMER", "hola"), msg("BOT", "¿Querés agendar una reunión?")];
     expect(clientAnsweredMeetingInvitation(chat)).toBe(false);
   });
+});
+
+describe("promisesSchedule", () => {
+  it.each([
+    "Perfecto 😊 Te paso los horarios disponibles 👇",
+    "Perfecto 😊\nTe paso los horarios disponibles 👇",
+    "Dale, te comparto nuestra disponibilidad",
+    "Ahora te muestro los días disponibles.",
+    "Ya mismo te voy a enviar los horarios",
+  ])("«%s» promete la lista", (text) => expect(promisesSchedule(text)).toBe(true));
+
+  it("«Te los vuelvo a enviar» cuenta solo si se hablaba de horarios", () => {
+    expect(promisesSchedule("Te los vuelvo a enviar ahora 👇", ["No me mandaste los horarios"])).toBe(true);
+    expect(promisesSchedule("Te los vuelvo a enviar ahora 👇", ["No me llegaron los archivos"])).toBe(false);
+  });
+
+  it.each([
+    "¿Quieres que te pase los horarios?",
+    "¿Te paso los horarios disponibles?",
+    "Si quieres, te paso los horarios disponibles.",
+    "Te paso con alguien del equipo para ver horarios.",
+    "¿Pudiste revisar los horarios disponibles?",
+    "Te muestro cómo trabajamos. ¿Cómo manejan los horarios hoy?",
+    "Te paso nuestra web 👇",
+    "",
+  ])("«%s» no promete nada", (text) => expect(promisesSchedule(text, ["los horarios"])).toBe(false));
+});
+
+describe("invitesToMeeting", () => {
+  it.each([
+    "La coordinamos según los horarios disponibles. ¿Quieres que te pase las opciones?",
+    "¿Te mando los horarios?",
+    "¿Agendamos?",
+  ])("«%s» invita", (text) => expect(invitesToMeeting(text)).toBe(true));
+
+  it.each(["¿Cómo manejan los horarios de tu personal?", "¿Qué opciones probaron hasta ahora?", "¿Cuántos pedidos mandan por día?"])(
+    "«%s» es una pregunta de calificación",
+    (text) => expect(invitesToMeeting(text)).toBe(false),
+  );
 });
 
 describe("countBotMessagesInSession", () => {

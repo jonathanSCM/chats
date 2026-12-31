@@ -49,7 +49,8 @@ import type { LandingOrigin } from "@/lib/landing-report";
 import { mergeDraft } from "@/lib/form-draft";
 import { postForm } from "@/lib/form-post";
 import { looksLikeStaleAction, reloadOnce } from "@/lib/stale-action-reload";
-import { scheduledAtToUtcHidden, utcIsoToLocalInputValue } from "@/lib/datetime-local";
+import { scheduledAtToUtcHidden } from "@/lib/datetime-local";
+import { ScheduledAtField } from "@/components/scheduled-at-field";
 
 interface PanelData {
   status: "OPEN" | "ON_HOLD" | "CLOSED";
@@ -1055,7 +1056,6 @@ function MeetingsPanel({
                   onSubmit={(e) => handleEditSubmit(m.id, e)}
                   className="mt-1.5 space-y-1.5 rounded-md border border-border bg-surface-2/40 p-2"
                 >
-                  <input type="hidden" name="scheduledAt" defaultValue={m.scheduledAt} />
                   <Input
                     type="text"
                     name="title"
@@ -1064,13 +1064,7 @@ function MeetingsPanel({
                     className="py-1.5 text-xs"
                   />
                   <div className="flex flex-wrap gap-2">
-                    <Input
-                      type="datetime-local"
-                      required
-                      defaultValue={utcIsoToLocalInputValue(m.scheduledAt)}
-                      onChange={scheduledAtToUtcHidden}
-                      className="py-1.5 text-xs"
-                    />
+                    <ScheduledAtField iso={m.scheduledAt} className="py-1.5 text-xs" />
                     <Input
                       type="number"
                       name="durationMinutes"

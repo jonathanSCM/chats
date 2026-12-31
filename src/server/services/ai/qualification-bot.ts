@@ -28,13 +28,14 @@ import {
   describeBookingWindow,
   isListRecord,
   listRecord,
+  promisesSchedule,
 } from "@/lib/bot-guards";
 import { alternateDayParts, MORE_DAYS, optionsPage, parseDaySelection } from "@/lib/booking-options";
 
 // v2: se saca "reunion_elegida" del esquema -- el horario ya no se elige
 // interpretando texto libre, se ofrece por lista de WhatsApp y se resuelve
 // directo por el id de la opción (ver sendDayList/sendHourList/confirmMeetingSlot).
-export const PROMPT_VERSION = "bot-calificacion-v4";
+export const PROMPT_VERSION = "bot-calificacion-v5";
 
 // Tope duro independiente de lo que devuelva el modelo: si después de esta
 // cantidad de mensajes del bot todavía no se pudo calificar, se escala solo
@@ -174,6 +175,8 @@ Reglas duras, siempre:
 - Si el cliente ya recibió la lista de horarios y todavía no tocó ninguna opción (sigue escribiendo
   texto), seguí la charla con naturalidad sin repetir la invitación a cada rato. Si dice que ninguna
   opción le sirve, contale que en la misma lista puede tocar "Ver otros días" o "Ver más horarios".
+- No digas que le pasas los horarios si no pones "listo_para_agendar" en true en ese mismo turno. Si el cliente
+  dice que no le llegaron, o pide verlos de nuevo, ponlo otra vez en true: el sistema vuelve a mandar la lista.
 - Las líneas de "Sistema" en la conversación son avisos internos: no las copies ni las menciones. Nunca
   escribas vos una lista de días u horarios ni textos entre corchetes.
 - El guion exacto de preguntas, cuándo agendar, cuándo no agendar, y el estilo de conversación están en
@@ -596,6 +599,17 @@ export async function sendHourList(conversationId: string, selection: string): P
   );
 }
 
+const ALREADY_SCHEDULED_TEXT = "Ya tienes una reunión agendada 👍 Cualquier cambio, escríbeme por aquí y lo vemos.";
+
+/** Solo las que faltan: quien ya tuvo una reunión puede agendar otra (igual que en bookJointSlot). */
+async function hasUpcomingMeeting(opportunityId: string): Promise<boolean> {
+  const meeting = await prisma.meeting.findFirst({
+    where: { opportunityId, status: { not: "CANCELED" }, scheduledAt: { gte: new Date() } },
+    select: { id: true },
+  });
+  return meeting !== null;
+}
+
 /**
  * Tercer paso: el cliente eligió un horario puntual -- crea la reunión de
  * verdad. El contacto normalmente ya tiene una Opportunity abierta
@@ -619,12 +633,8 @@ export async function confirmMeetingSlot(conversationId: string, isoDate: string
   // lista vieja -- sin este chequeo, cada vez así crearía otra Meeting
   // duplicada para la misma oportunidad.
   if (opportunityId) {
-    const alreadyScheduled = await prisma.meeting.findFirst({
-      where: { opportunityId, status: { not: "CANCELED" } },
-      select: { id: true },
-    });
-    if (alreadyScheduled) {
-      await sendAndSave(conversation, "Ya tenés una reunión agendada 👍 Cualquier cambio, escribime por acá y lo vemos.");
+    if (await hasUpcomingMeeting(opportunityId)) {
+      await sendAndSave(conversation, ALREADY_SCHEDULED_TEXT);
       return;
     }
   }
@@ -868,31 +878,32 @@ export async function runQualificationTurn(conversationId: string): Promise<void
     return;
   }
 
-  if (reply.text) await sendAndSave(conversation, reply.text);
+  // El texto le asegura al cliente que los horarios van ahora (o los escribió a mano): la lista tiene que salir sí o sí.
+  const promised = reply.imitatedList || promisesSchedule(reply.text, history.slice(-6).map((m) => m.content));
+  const wantsList = result.listo_para_agendar || promised;
+  const opportunityId = wantsList ? await ensureOpportunity(conversation, result) : null;
+  const alreadyScheduled = opportunityId !== null && (await hasUpcomingMeeting(opportunityId));
+
+  // Con una reunión ya agendada no se mandan horarios: tampoco se los puede prometer.
+  const text = promised && alreadyScheduled ? ALREADY_SCHEDULED_TEXT : reply.text;
+  if (text) await sendAndSave(conversation, text);
 
   await prisma.conversation.update({
     where: { id: conversationId },
     data: { botMemory: result.memoria },
   });
 
-  // Si el modelo escribió una lista a mano, el cliente ya está eligiendo: le corresponde la lista de verdad.
-  if (result.listo_para_agendar || reply.imitatedList) {
-    const opportunityId = await ensureOpportunity(conversation, result);
+  if (wantsList) {
     // No repetir la lista de días si ya hay una reunión agendada para esta
     // oportunidad -- el cliente puede seguir escribiendo con
     // "listo_para_agendar" en true varios turnos seguidos aunque ya haya
     // confirmado un horario (ver confirmMeetingSlot en conversation.ts).
-    const alreadyScheduled =
-      opportunityId &&
-      (await prisma.meeting.findFirst({
-        where: { opportunityId, status: { not: "CANCELED" } },
-        select: { id: true },
-      }));
     if (!alreadyScheduled) {
       // El modelo rápido a veces marca "listo_para_agendar" sin que el cliente
       // haya aceptado (p. ej. en el primer turno): la lista de días solo sale
-      // si el bot ya había invitado a la reunión y el cliente contestó.
-      if (reply.imitatedList || clientAnsweredMeetingInvitation(history)) {
+      // si el bot ya había invitado a la reunión y el cliente contestó, o si
+      // le acaba de decir que se la manda.
+      if (promised || clientAnsweredMeetingInvitation(history)) {
         await sendDayList(conversationId);
       } else {
         console.warn(`[bot] listo_para_agendar sin invitación previa aceptada (${conversationId}): no se manda la lista`);

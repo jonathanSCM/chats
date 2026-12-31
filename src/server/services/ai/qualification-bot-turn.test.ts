@@ -99,6 +99,50 @@ describe("tope de mensajes", () => {
   });
 });
 
+describe("si el bot promete los horarios, la lista sale", () => {
+  const offer = msg("BOT", "La coordinamos según los horarios disponibles. ¿Quieres que te pase las opciones?");
+  const promise = "Perfecto 😊 Te paso los horarios disponibles 👇";
+
+  it("el cliente acepta «¿Quieres que te pase las opciones?»", async () => {
+    history([offer, msg("CUSTOMER", "Claro")]);
+    answer({ respuesta: "Genial 😊", listo_para_agendar: true });
+    await runQualificationTurn("c");
+    expect(m.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("aunque el modelo no marque listo_para_agendar", async () => {
+    history([msg("BOT", "¿Seguimos?"), msg("CUSTOMER", "Claro")]);
+    answer({ respuesta: promise });
+    await runQualificationTurn("c");
+    expect(m.text.mock.calls[0][0].body).toBe(promise);
+    expect(m.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("«No me mandaste los horarios» → «Te los vuelvo a enviar» manda la lista", async () => {
+    history([msg("BOT", "¿Pudiste revisar los horarios disponibles?"), msg("CUSTOMER", "No me mandaste los horarios")]);
+    answer({ respuesta: "Te los vuelvo a enviar ahora 👇" });
+    await runQualificationTurn("c");
+    expect(m.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("con una reunión pendiente no los promete; las pasadas no cuentan", async () => {
+    history([offer, msg("CUSTOMER", "Claro")]);
+    answer({ respuesta: promise, listo_para_agendar: true });
+    m.meeting.mockResolvedValue({ id: "r" });
+    await runQualificationTurn("c");
+    expect(m.list).not.toHaveBeenCalled();
+    expect(m.text.mock.calls.map((c) => c[0].body)).toEqual([expect.stringContaining("Ya tienes una reunión agendada")]);
+    expect(m.meeting.mock.calls[0][0].where.scheduledAt.gte).toBeInstanceOf(Date);
+  });
+
+  it("una pregunta de calificación no manda la lista aunque el modelo se apure", async () => {
+    history([msg("BOT", "¿Cómo manejan los horarios de tu personal?"), msg("CUSTOMER", "En Excel")]);
+    answer({ respuesta: "Entiendo. ¿Qué problema les genera?", listo_para_agendar: true });
+    await runQualificationTurn("c");
+    expect(m.list).not.toHaveBeenCalled();
+  });
+});
+
 describe("opciones que ve el lead", () => {
   it("si el modelo copia «[Lista de días]…», ese texto no sale y se manda la lista real con 2 días", async () => {
     history([msg("BOT", "¿Agendamos una reunión?"), msg("CUSTOMER", "sí")]);

@@ -14,10 +14,31 @@ export interface BotMessageLite {
 // "sesión" nueva: el tope de mensajes del bot no arrastra lo de días atrás.
 export const SESSION_GAP_HOURS = 24;
 
-const INVITATION = /reuni[oó]n|agendar|videollamada|llamada|google meet/i;
+const INVITATION = /reuni[oó]n|agendar|agendamos|agendemos|videollamada|llamada|google meet/i;
+const OFFER_VERB = "(?:pas|mand|env[ií]|compart|muestr|mostr|dej)[a-záéíóú]*";
+const SCHEDULE = "(?:horarios|d[ií]as|fechas|opciones|disponibilidad)";
+/** "¿Quieres que te pase las opciones?", "Te mando los horarios": ofrecer la agenda también es invitar. */
+const SCHEDULE_OFFER = new RegExp(`\\b${OFFER_VERB}\\s+(?:(?:los|las|la|unos|unas|algunos|algunas|nuestros|nuestras|mis)\\s+)?${SCHEDULE}(?![a-záéíóú])`, "i");
 
 /** ¿Este texto del bot habla de agendar una reunión? */
-export const invitesToMeeting = (text: string): boolean => INVITATION.test(text);
+export const invitesToMeeting = (text: string): boolean => INVITATION.test(text) || SCHEDULE_OFFER.test(text);
+
+const SEND_NOW = "(?:paso|mando|env[ií]o|reenv[ií]o|comparto|muestro|dejo|(?:vuelvo a|voy a) (?:pasar|mandar|enviar|compartir|mostrar))";
+const PROMISE = new RegExp(`\\bte ${SEND_NOW}(?![a-záéíóú])(?! con\\b)[^.!?\\n]{0,40}?(?:horarios|disponibilidad|(?:d[ií]as|fechas|opciones) (?:disponibles|libres))`, "i");
+/** "Te los vuelvo a enviar ahora": no dice qué, así que solo cuenta si se venía hablando de horarios. */
+const PROMISE_AGAIN = new RegExp(`\\bte l[oa]s ${SEND_NOW}(?![a-záéíóú])`, "i");
+const CONDITIONAL = /(?:^|[\s,¿])(?:si|cuando|apenas)\s/i;
+
+/**
+ * ¿El bot le está diciendo al cliente que le manda los horarios AHORA? Entonces la lista tiene que salir: el modelo a
+ * veces lo promete sin marcar "listo_para_agendar". Preguntar ("¿Te paso los horarios?") o condicionar ("si quieres, te
+ * paso los horarios") no es prometer. `recentTexts`: lo último que se habló.
+ */
+export function promisesSchedule(reply: string, recentTexts: string[] = []): boolean {
+  const statements = (reply.match(/[^.!?\n]+[.!?]*/g) ?? []).filter((s) => !s.includes("?") && !CONDITIONAL.test(s));
+  if (statements.some((s) => PROMISE.test(s))) return true;
+  return statements.some((s) => PROMISE_AGAIN.test(s)) && recentTexts.some((t) => /horarios/i.test(t));
+}
 
 const LIST_RECORD_PREFIX = "📅 ";
 

@@ -75,7 +75,8 @@ import {
 } from "@/lib/pipeline";
 import type { PipelineStage } from "@/server/services/pipeline";
 import { vendorColor } from "@/lib/vendor-color";
-import { scheduledAtToUtcHidden, utcIsoToLocalInputValue } from "@/lib/datetime-local";
+import { scheduledAtToUtcHidden } from "@/lib/datetime-local";
+import { ScheduledAtField } from "@/components/scheduled-at-field";
 import { BOT_STATUS_CONFIG } from "@/lib/meeting-bot-status";
 import { KanbanBoard } from "./kanban-board";
 import { AnalysisView } from "./analysis-view";
@@ -2555,16 +2556,9 @@ function MeetingsSection({
                     onSubmit={(e) => handleEditMeetingSubmit(m.id, e)}
                     className="animate-fade-up space-y-2 rounded-lg border border-border bg-surface-2/60 p-3"
                   >
-                    <input type="hidden" name="scheduledAt" defaultValue={m.scheduledAt} />
                     <input type="hidden" name="title" value={m.title ?? ""} />
                     <div className="flex flex-wrap gap-2">
-                      <Input
-                        type="datetime-local"
-                        required
-                        defaultValue={utcIsoToLocalInputValue(m.scheduledAt)}
-                        onChange={scheduledAtToUtcHidden}
-                        className="py-1.5 text-xs"
-                      />
+                      <ScheduledAtField iso={m.scheduledAt} className="py-1.5 text-xs" />
                       <Input
                         type="number"
                         name="durationMinutes"
